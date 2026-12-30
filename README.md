@@ -1,0 +1,104 @@
+# B2C Cloud Store（Spring Cloud 微服务商城 · 毕业设计）
+
+一个基于 Spring Cloud Alibaba 的 B2C 微服务商城后端项目，包含消费者业务服务与 Thymeleaf 后台管理端。
+
+> 本仓库是 2026-12-30 安全加固与交易链路改造后的版本。原版仓库中的硬编码凭据已全部移除；**若你本地或远端旧历史仍包含旧凭据，请先按 [docs/凭据泄露补救指南.md](docs/凭据泄露补救指南.md) 完成轮换与历史清理。**
+
+## 技术栈
+
+- Spring Boot 2.3.9 / Spring Cloud Hoxton.SR10 / Spring Cloud Alibaba 2.2.5（Nacos 注册中心）
+- Spring Cloud Gateway、OpenFeign、Ribbon、LoadBalancer 客户端负载均衡
+- MyBatis-Plus 3.5.2、MySQL、Druid、Redis（Spring Cache）
+- RabbitMQ（topic exchange）、Elasticsearch 7.12.1（IK 分词）
+- Thymeleaf + EasyCaptcha（后台管理）、支付宝沙箱（电脑网站支付）、阿里云 OSS、JavaMail、BCrypt、自研 HS256 JWT
+
+## 模块
+
+| 模块 | 服务名 | 端口 | 说明 |
+|---|---|---:|---|
+| store-gateway | gateway-service | 3000 | 网关路由（唯一建议对外暴露的入口） |
+| store-front-user | user-service | 3001 | 用户注册登录、地址、邮箱验证码 |
+| store-static-oss | static-service | 3002 | 静态图片资源（`/public/**`） |
+| store-front-carousel | carousel-service | 3003 | 轮播图 |
+| store-front-product | product-service | 3004 | 商品、库存原子预扣/释放、ES 索引同步 |
+| store-front-category | category-service | 3005 | 商品分类 |
+| store-search | search-service | 3007 | Elasticsearch 搜索 |
+| store-front-collect | collect-service | 3008 | 收藏 |
+| store-front-cart | cart-service | 3009 | 购物车 |
+| store-front-order | order-service | 3010 | 下单、支付、超时关单（需新增 `order_payment` 表） |
+| store-admin | admin-service | 3011 | 后台管理（`/admin`，session 登录） |
+| store-common-feign | - | - | 共享实体/参数/Feign 客户端、安全组件、缓存与 MQ 配置 |
+
+> 消费者前端代码不在本仓库中，需另外适配；本次改造修改了登录、下单等接口契约，详见 [docs/安全加固说明.md](docs/安全加固说明.md) 第 3 节。
+
+## 快速开始
+
+### 1. 环境
+
+- JDK 8、Maven 3.8+；
+- MySQL（8 个业务库：`store_user/store_product/store_order/store_cart/store_collect/store_category/store_carousel/store_admin`）、Nacos、Redis、RabbitMQ、Elasticsearch 7.12.1 + IK 分词插件；
+- 支付宝沙箱应用；阿里云 OSS RAM 子账号；一个用于发送验证码的邮箱（SMTP 授权码）。
+
+### 2. 初始化数据库
+
+1. 备份数据库（若已有数据）；
+2. 在 `store_order` 库执行 `sql/hardening.sql` 第 1 节（创建 `order_payment` 表，**必须**）；
+3. 在 `store_user`、`store_admin` 库执行该文件第 2 节（扩宽密码列，**必须**）；
+4. 建议执行第 3 节的唯一索引（清理重复数据后）。
+
+> 仓库目前只包含本次加固的增量 SQL，没有完整的 8 库建表 DDL —— 从零部署前需根据实体类补齐。
+
+### 3. 配置环境变量
+
+复制 `.env.example` 为 `.env`（已被 `.gitignore` 忽略），填入你的真实配置，然后在当前 PowerShell 会话加载：
+
+```powershell
+. .\scripts\load-env.ps1
+```
+
+最少需要设置：`JWT_SECRET`（≥32 字节随机串）、`INTERNAL_API_TOKEN`（≥16 字节随机串）、MySQL/Nacos/Redis/RabbitMQ/ES 连接信息；订单与支付需要 `ALIPAY_*`；删除商品需 OSS；邮件验证码需 `MAIL_*`。
+
+### 4. 构建与启动
+
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Java\jdk1.8.0_291"   # 按实际 JDK8 路径
+mvn -DskipTests package
+```
+
+按顺序启动：中间件 → 各业务服务 → gateway。
+
+### 5. 冒烟测试
+
+见 [docs/安全加固说明.md](docs/安全加固说明.md) 第 4 节（包含 curl 示例、支付宝回调说明、管理员流程说明）。
+
+## 本次安全加固要点
+
+- 全部凭据外置为环境变量；`.gitignore` 排除 `.env`/`.idea`/`target`；删除 `alipay-sandbox.properties`；
+- 消费者 JWT（登录返回 `{token, user}`，请求带 `Authorization: Bearer <token>`）；管理端 session 内部签发 ADMIN JWT 供 Feign 透传；统一 `AuthInterceptor` 做角色/公开接口控制；
+- 下单改为服务端 `BigDecimal` 计价、`user_id + request_id` 幂等、同步原子预扣库存、`order_payment` 状态机、支付宝异步通知 RSA2 验签、超时未支付自动关单并回补库存；
+- 密码升级 BCrypt（旧 MD5 登录后自动迁移）；修复越权读取/删除地址、购物车清空消息、缓存污染、`Thread.sleep` 等缺陷。
+
+完整改动与风险清单见 [docs/安全加固说明.md](docs/安全加固说明.md)。
+
+## 目录
+
+```
+docs/
+  安全加固说明.md          本次代码改动、接口变化、启动与验证、剩余风险
+  凭据泄露补救指南.md       OSS/邮箱/支付宝/中间件凭据轮换 + Git 历史清理步骤
+sql/
+  hardening.sql            order_payment 建表、密码列扩宽、建议索引
+scripts/
+  load-env.ps1             读取 .env 注入当前 PowerShell 会话
+.env.example               环境变量模板（不含任何真实凭据）
+```
+
+## 构建验证记录
+
+- 2026-12-30：`mvn -o -B -DskipTests compile` 13 个模块编译通过；
+- 2026-12-30：`mvn -o -B test` 全模块构建成功；common 模块 16 个测试全部通过（JWT、鉴权拦截器、Feign 凭据透传、BCrypt/历史 MD5 兼容，以及 1 个启动真实 Spring Boot 上下文+HTTP 请求的冒烟测试）；
+- 端到端运行尚未在真实中间件/支付宝沙箱环境中验证，请按文档完成冒烟测试。
+
+## 说明
+
+本项目原为毕业设计 / 学习项目；改造版用于 2027 届春招简历主项目。请只在理解并亲自验证过改动后，再将相关能力写入简历。

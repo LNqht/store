@@ -1,0 +1,33 @@
+# build output
+target/
+*.class
+*.jar
+*.war
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.project
+.classpath
+
+# secrets / local configuration (never commit)
+.env
+.env.*
+!.env.example
+application-local.yml
+application-local.yaml
+application-local.properties
+*.local.yml
+*.local.properties
+*.key
+*.pem
+
+# logs / OS
+*.log
+logs/
+.DS_Store
+Thumbs.db

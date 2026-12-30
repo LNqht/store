@@ -1,0 +1,53 @@
+package com.qiuhongtao.order.service;
+
+import com.qiuhongtao.param.OrderParam;
+import com.qiuhongtao.param.PageParam;
+import com.qiuhongtao.pojo.Order;
+import com.baomidou.mybatisplus.extension.service.IService;
+import com.qiuhongtao.utils.R;
+
+import java.util.Map;
+
+public interface OrderService extends IService<Order> {
+
+    /**
+     * 订单保存业务
+     * @param orderParam 前端参数（仅 productID/num/request_id 被信任）
+     * @param userId 从 JWT 解析出的当前消费者用户 id
+     * @return
+     */
+    R save(OrderParam orderParam, Integer userId);
+
+    /**
+     * 订单数据查询业务
+     * @param orderParam
+     * @return
+     */
+    Object list(OrderParam orderParam);
+
+    /**
+     * 检查订单是否包含要删除的商品
+     * @param productId
+     * @return
+     */
+    Object check(Integer productId);
+
+    /**
+     * 分页查询订单数据
+     * @param pageParam
+     * @return
+     */
+    Object adminList(PageParam pageParam);
+
+    /**
+     * 处理支付宝异步通知（验签、核对金额、幂等更新支付状态）
+     * @return 返回给支付宝的纯文本：success 或 failure
+     */
+    String handleAlipayNotify(Map<String, String> params);
+
+    /**
+     * 定时任务：关闭超时未支付订单并释放预扣库存（可重试）
+     */
+    void cancelExpiredOrders();
+
+}

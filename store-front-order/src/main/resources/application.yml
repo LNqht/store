@@ -1,0 +1,44 @@
+spring:
+  # 连接池配置
+  datasource:
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/store_order?useSSL=false&useUnicode=true&characterEncoding=UTF-8
+    username: ${MYSQL_USER:root}
+    password: ${MYSQL_PASSWORD:}
+    driver-class-name: com.mysql.jdbc.Driver
+    type: com.alibaba.druid.pool.DruidDataSource
+  profiles:
+    active: cache,mq # 激活缓存和mq配置
+mybatis-plus:
+  mapper-locations: classpath:mappers/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+    auto-mapping-behavior: full
+    lazy-loading-enabled: true
+    aggressive-lazy-loading: false
+  type-aliases-package: com.qiuhongtao.pojo #设置别名
+
+ribbon:
+  eager-load:
+    enabled: true #开启饥饿加载提升第一次访问速度
+    clients:
+      - order-service #指定开启服务
+feign:
+  httpclient:
+    enabled: true  # 开启httpClient开关,启动连接池,提升feign连接效率!
+    max-connections: 200  #最大连接数量
+    max-connections-per-route: 50  #单路径最大连接数
+
+# 支付宝（沙箱/正式均通过环境变量注入，禁止把私钥写进仓库）
+alipay:
+  app-id: ${ALIPAY_APP_ID:}
+  seller-id: ${ALIPAY_SELLER_ID:}
+  gateway-url: ${ALIPAY_GATEWAY_URL:https://openapi-sandbox.dl.alipaydev.com/gateway.do}
+  merchant-private-key: ${ALIPAY_MERCHANT_PRIVATE_KEY:}
+  alipay-public-key: ${ALIPAY_ALIPAY_PUBLIC_KEY:}
+  content-key: ${ALIPAY_CONTENT_KEY:}
+  return-url: ${ALIPAY_RETURN_URL:http://localhost:8080/#/order}
+  notify-url: ${ALIPAY_NOTIFY_URL:}
+
+# 订单超时未支付自动取消时间（分钟）
+order:
+  timeout-minutes: ${ORDER_TIMEOUT_MINUTES:15}

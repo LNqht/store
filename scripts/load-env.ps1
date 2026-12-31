@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$EnvFile = (Join-Path $PSScriptRoot "..\.env")
 )
 

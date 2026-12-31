@@ -41,22 +41,33 @@
 
 ### 2. 初始化数据库
 
-1. 备份数据库（若已有数据）；
-2. 在 `store_order` 库执行 `sql/hardening.sql` 第 1 节（创建 `order_payment` 表，**必须**）；
-3. 在 `store_user`、`store_admin` 库执行该文件第 2 节（扩宽密码列，**必须**）；
-4. 建议执行第 3 节的唯一索引（清理重复数据后）。
+**全新/空 MySQL 实例（推荐）**：直接导入全量脚本（8 个库的建表 + 演示数据，已包含 `order_payment` 表、密码列扩宽与唯一索引，无需再单独执行 `hardening.sql`）：
 
-> 仓库目前只包含本次加固的增量 SQL，没有完整的 8 库建表 DDL —— 从零部署前需根据实体类补齐。
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\init-db.ps1
+```
+
+> 上面这条命令适用于 Windows PowerShell 默认"禁止运行脚本"的策略：`-ExecutionPolicy Bypass` 只对这一次 `powershell` 进程生效。脚本会提示输入 MySQL root 密码，然后自动导入并运行校验。
+>
+> 如果你已经开着 PowerShell，也可以先执行 `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`，再执行 `& .\scripts\init-db.ps1`（只影响当前窗口）。
+
+也可以使用 Navicat 运行 `sql/init_full.sql`，然后运行 `sql/verify_seed.sql`。详细说明见 [docs/数据库重建说明.md](docs/数据库重建说明.md)，演示账号：
+
+- 后台管理员：`admin123 / admin123`
+- 消费者：`alice / Alice@123456`、`bob / Bob@123456`
+
+> 如需保留已有数据，只需在旧库执行 `sql/hardening.sql`。如需清空重建，先执行 `sql/reset_databases.sql`（⚠️ 会永久删除本项目的 8 个库）再执行 `init_full.sql`。
 
 ### 3. 配置环境变量
 
 复制 `.env.example` 为 `.env`（已被 `.gitignore` 忽略），填入你的真实配置，然后在当前 PowerShell 会话加载：
 
 ```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass   # 仅当前窗口生效
 . .\scripts\load-env.ps1
 ```
 
-最少需要设置：`JWT_SECRET`（≥32 字节随机串）、`INTERNAL_API_TOKEN`（≥16 字节随机串）、MySQL/Nacos/Redis/RabbitMQ/ES 连接信息；订单与支付需要 `ALIPAY_*`；删除商品需 OSS；邮件验证码需 `MAIL_*`。
+最少需要设置：`MYSQL_*`（全量脚本会创建演示账号 `store_app / Store@2027!Demo`，见 `.env.example`）、`JWT_SECRET`（≥32 字节随机串）、`INTERNAL_API_TOKEN`（≥16 字节随机串）、Nacos/Redis/RabbitMQ/ES 连接信息；订单与支付需要 `ALIPAY_*`；删除商品需 OSS；邮件验证码需 `MAIL_*`。
 
 ### 4. 构建与启动
 
@@ -86,10 +97,15 @@ mvn -DskipTests package
 docs/
   安全加固说明.md          本次代码改动、接口变化、启动与验证、剩余风险
   凭据泄露补救指南.md       OSS/邮箱/支付宝/中间件凭据轮换 + Git 历史清理步骤
+  数据库重建说明.md         8 个库完整表结构、演示数据、导入步骤、账号与排错
 sql/
   hardening.sql            order_payment 建表、密码列扩宽、建议索引
+  init_full.sql            全量建库/建表/演示数据（重建或全新部署用这个）
+  reset_databases.sql      ⚠️ 清空本项目 8 个库（重建前可选）
+  verify_seed.sql          导入后核对各表行数与抽样查询
 scripts/
   load-env.ps1             读取 .env 注入当前 PowerShell 会话
+  init-db.ps1              自动导入 init_full.sql 并执行校验（交互输入 root 密码）
 .env.example               环境变量模板（不含任何真实凭据）
 ```
 
@@ -97,6 +113,7 @@ scripts/
 
 - 2026-12-30：`mvn -o -B -DskipTests compile` 13 个模块编译通过；
 - 2026-12-30：`mvn -o -B test` 全模块构建成功；common 模块 16 个测试全部通过（JWT、鉴权拦截器、Feign 凭据透传、BCrypt/历史 MD5 兼容，以及 1 个启动真实 Spring Boot 上下文+HTTP 请求的冒烟测试）；
+- 2026-12-31：在本机 MySQL 8.0.41 上实际导入 `sql/init_full.sql` 成功——8 个库、11 张表全部建立，`verify_seed.sql` 的 11 项行数全部符合预期；`store_app` 账号连接与查询验证通过；
 - 端到端运行尚未在真实中间件/支付宝沙箱环境中验证，请按文档完成冒烟测试。
 
 ## 说明

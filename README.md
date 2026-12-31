@@ -82,6 +82,19 @@ mvn -DskipTests package
 
 见 [docs/安全加固说明.md](docs/安全加固说明.md) 第 4 节（包含 curl 示例、支付宝回调说明、管理员流程说明）。
 
+## Docker 部署（Linux 虚拟机，推荐）
+
+如果要在 Linux VM 的 Docker 中从零运行整套系统（MySQL、Redis、RabbitMQ、Nacos、Elasticsearch+IK 和 11 个微服务），仓库已提供 `docker-compose.yml` 与启动脚本：
+
+```bash
+cd store-master
+mvn -DskipTests package              # 生成 11 个可执行 jar（本机已验证）
+cp .env.example .env                 # 填 MYSQL_ROOT_PASSWORD、JWT_SECRET、INTERNAL_API_TOKEN、ALIPAY_* 等
+bash scripts/vm-start.sh              # 分阶段启动并等待中间件就绪
+```
+
+访问入口：`http://<VM_IP>:3000`（网关），后台 `http://<VM_IP>:3000/admin/`。只有网关端口对外暴露，MySQL/Nacos/ES/RabbitMQ 管理台仅绑定 VM 的 `127.0.0.1`。详细步骤、SSH 隧道、重置方式和排错见 **[docs/Docker部署指南.md](docs/Docker部署指南.md)**。
+
 ## 本次安全加固要点
 
 - 全部凭据外置为环境变量；`.gitignore` 排除 `.env`/`.idea`/`target`；删除 `alipay-sandbox.properties`；
@@ -98,6 +111,9 @@ docs/
   安全加固说明.md          本次代码改动、接口变化、启动与验证、剩余风险
   凭据泄露补救指南.md       OSS/邮箱/支付宝/中间件凭据轮换 + Git 历史清理步骤
   数据库重建说明.md         8 个库完整表结构、演示数据、导入步骤、账号与排错
+  Docker部署指南.md         Linux VM + Docker Compose 从零部署整套系统
+docker-compose.yml          一键编排：5 个中间件 + 11 个微服务 + 网关
+deploy/es/Dockerfile        Elasticsearch 7.12.1 + IK 分词插件镜像
 sql/
   hardening.sql            order_payment 建表、密码列扩宽、建议索引
   init_full.sql            全量建库/建表/演示数据（重建或全新部署用这个）
@@ -106,6 +122,7 @@ sql/
 scripts/
   load-env.ps1             读取 .env 注入当前 PowerShell 会话
   init-db.ps1              自动导入 init_full.sql 并执行校验（交互输入 root 密码）
+  vm-start.sh              Linux VM 上分阶段启动 Docker Compose（需 bash）
 .env.example               环境变量模板（不含任何真实凭据）
 ```
 
@@ -114,6 +131,7 @@ scripts/
 - 2026-12-30：`mvn -o -B -DskipTests compile` 13 个模块编译通过；
 - 2026-12-30：`mvn -o -B test` 全模块构建成功；common 模块 16 个测试全部通过（JWT、鉴权拦截器、Feign 凭据透传、BCrypt/历史 MD5 兼容，以及 1 个启动真实 Spring Boot 上下文+HTTP 请求的冒烟测试）；
 - 2026-12-31：在本机 MySQL 8.0.41 上实际导入 `sql/init_full.sql` 成功——8 个库、11 张表全部建立，`verify_seed.sql` 的 11 项行数全部符合预期；`store_app` 账号连接与查询验证通过；
+- 2026-12-31：`mvn -o -B -DskipTests package` 成功生成 11 个可执行 Spring Boot jar（均已 `repackage`）；Docker Compose 部署文件已提供（未在本机 Docker 运行验证，本机未安装 Docker；请按 Docker 部署指南在 Linux VM 上执行）；
 - 端到端运行尚未在真实中间件/支付宝沙箱环境中验证，请按文档完成冒烟测试。
 
 ## 说明

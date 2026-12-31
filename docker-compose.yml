@@ -1,0 +1,302 @@
+# ============================================================================
+# b2c-cloud-store 一键部署（Docker Compose v2）
+#
+# 使用前：
+#   1) 在仓库根目录执行 mvn -DskipTests package，生成 11 个可执行 jar；
+#   2) cp .env.example .env，填写 MYSQL_ROOT_PASSWORD、JWT_SECRET、INTERNAL_API_TOKEN、
+#      ALIPAY_* 等（.env 会被 .gitignore 忽略，不要提交）；
+#   3) 推荐分阶段启动：bash scripts/vm-start.sh
+#      或先启动中间件，等 30~60 秒后再启动业务服务与网关（见 docs/Docker部署指南.md）。
+#
+# 说明：
+#   - 应用服务直接使用 eclipse-temurin:8-jre-jammy 镜像 + 挂载构建好的 jar，无需为每个服务构建镜像；
+#   - 只有网关 3000 对外暴露；MySQL/Nacos/RabbitMQ 管理台/ES 只绑定 VM 的 127.0.0.1（可从宿主机 SSH 隧道访问）；
+#   - 首次执行 `docker compose down -v` 会删除 MySQL/Redis/RabbitMQ/ES 的数据卷，再次 up 会重新执行 init_full.sql；
+#   - 演示密码仅供本地/答辩演示，切勿原样对公网开放。
+# ============================================================================
+name: b2c-cloud-store
+
+x-app-env: &app-env
+  TZ: Asia/Shanghai
+  MYSQL_HOST: mysql
+  MYSQL_PORT: "3306"
+  MYSQL_USER: ${MYSQL_USER:-store_app}
+  MYSQL_PASSWORD: ${MYSQL_PASSWORD:-Store@2027!Demo}
+  NACOS_ADDR: nacos:8848
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_PORT: "5672"
+  RABBITMQ_VHOST: ${RABBITMQ_VHOST:-/}
+  RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-store}
+  RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-Store@2027!Demo}
+  ES_HOST: http://elasticsearch:9200
+  JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required - copy .env.example to .env and set it}
+  JWT_EXPIRE_HOURS: ${JWT_EXPIRE_HOURS:-24}
+  INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN is required - copy .env.example to .env and set it}
+  ORDER_TIMEOUT_MINUTES: ${ORDER_TIMEOUT_MINUTES:-15}
+
+x-core-depends: &core-depends
+  mysql:
+    condition: service_healthy
+  redis:
+    condition: service_healthy
+  rabbitmq:
+    condition: service_healthy
+  nacos:
+    condition: service_started
+
+x-app-base: &app-base
+  image: eclipse-temurin:8-jre-jammy
+  restart: unless-stopped
+  working_dir: /app
+  env_file:
+    - .env
+  networks:
+    - store-net
+  entrypoint: ["sh", "-c", "exec java $$JAVA_OPTS -jar /app/app.jar"]
+
+services:
+  # ==========================================================================
+  # 中间件
+  # ==========================================================================
+  mysql:
+    image: mysql:8.0
+    container_name: store-mysql
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_general_ci
+      - --default-time-zone=+08:00
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is required - copy .env.example to .env and set it}
+      TZ: Asia/Shanghai
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./sql/init_full.sql:/docker-entrypoint-initdb.d/01-init_full.sql:ro
+    ports:
+      - "127.0.0.1:3306:3306"
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    networks:
+      - store-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: store-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks:
+      - store-net
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: store-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:-store}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-Store@2027!Demo}
+      TZ: Asia/Shanghai
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    ports:
+      - "127.0.0.1:15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 15
+      start_period: 30s
+    networks:
+      - store-net
+
+  nacos:
+    # 项目使用 Spring Cloud Alibaba 2.2.5（Nacos 客户端 1.x），这里用 Nacos 2.2.3 server。
+    # 若镜像拉取失败，可换用 nacos/nacos-server:v1.4.1（需同步调整镜像 tag）。
+    image: nacos/nacos-server:v2.2.3
+    container_name: store-nacos
+    restart: unless-stopped
+    environment:
+      MODE: standalone
+      NACOS_AUTH_ENABLE: "false"
+      JVM_XMS: 256m
+      JVM_XMX: 512m
+      JVM_XMN: 128m
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:8848:8848"
+    networks:
+      - store-net
+
+  elasticsearch:
+    # 基于官方 7.12.1 安装 IK 中文分词；Dockerfile 中会从 INFINI Labs 下载对应版本插件
+    build:
+      context: ./deploy/es
+    image: store-elasticsearch-ik:7.12.1
+    container_name: store-elasticsearch
+    restart: unless-stopped
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+      TZ: Asia/Shanghai
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    ports:
+      - "127.0.0.1:9200:9200"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/9200'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+    networks:
+      - store-net
+
+  # ==========================================================================
+  # 业务服务（jar 需先 mvn -DskipTests package 生成）
+  # ==========================================================================
+  category:
+    <<: *app-base
+    container_name: store-category
+    environment:
+      <<: *app-env
+      JAVA_OPTS: "-Xms128m -Xmx256m -Duser.timezone=Asia/Shanghai"
+    volumes:
+      - ./store-front-category/target/store-front-category-1.0.0.jar:/app/app.jar:ro
+    depends_on: *core-depends
+
+  product:
+    <<: *app-base
+    container_name: store-product
+    environment:
+      <<: *app-env
+      JAVA_OPTS: "-Xms192m -Xmx384m -Duser.timezone=Asia/Shanghai"
+    volumes:
+      - ./store-front-product/target/store-front-product-1.0.0.jar:/app/app.jar:ro
+    depends_on: *core-depends
+
+  user:
+    <<: *app-base
+    container_name: store-user
+    environment:
+      <<: *app-env
+      JAVA_OPTS: "-Xms128m -Xmx256m -Duser.timezone=Asia/Shanghai"
+    volumes:
+      - ./store-front-user/target/store-front-user-1.0.0.jar:/app/app.jar:ro
+    depends_on: *core-depends
+
+  carousel:
+    <<: *app-base
+    container_name: store-carousel
+    environment:
+      <<: *app-env
+      JAVA_OPTS: "-Xms128m -Xmx256m -Duser.timezone=Asia/Shanghai"
+    volumes:
+      - ./store-front-carousel/target/store-front-carousel-1.0.0.jar:/app/app.jar:ro
+    depends_on: *core-depends
+
+  collect:
+    <<: *app-base
+    container_name: store-collect
+    environment:
+      <<: *app-env
+      JAVA_OPTS: "-Xms128m -Xmx256m -Duser.timezone=Asia/Shanghai"
+    volumes:
+      - ./store-front-collect/target/store-front-collect-1.0.0.jar:/app/app.jar:ro
+    depends_on: *core-depends
+
+  cart:
+    <<: *app-base
+    container_name: store-cart
+    environment:
+      <<: *app-env
+      JAVA_OPTS: "-Xms128m -Xmx256m -Duser.timezone=Asia/Shanghai"
+    volumes:
+      - ./store-front-cart/target/store-front-cart-1.0.0.jar:/app/app.jar:ro
+    depends_on: *core-depends
+
+  order:
+    <<: *app-base
+    container_name: store-order
+    environment:
+      <<: *app-env
+      JAVA_OPTS: "-Xms192m -Xmx384m -Duser.timezone=Asia/Shanghai"
+    volumes:
+      - ./store-front-order/target/store-front-order-1.0.0.jar:/app/app.jar:ro
+    depends_on: *core-depends
+
+  static-oss:
+    <<: *app-base
+    container_name: store-static-oss
+    environment:
+      <<: *app-env
+      JAVA_OPTS: "-Xms96m -Xmx192m -Duser.timezone=Asia/Shanghai"
+    volumes:
+      - ./store-static-oss/target/store-static-oss-1.0.0.jar:/app/app.jar:ro
+    depends_on:
+      nacos:
+        condition: service_started
+
+  search:
+    <<: *app-base
+    container_name: store-search
+    environment:
+      <<: *app-env
+      JAVA_OPTS: "-Xms128m -Xmx256m -Duser.timezone=Asia/Shanghai"
+    volumes:
+      - ./store-search/target/store-search-1.0.0.jar:/app/app.jar:ro
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+      nacos:
+        condition: service_started
+      product:
+        condition: service_started
+
+  admin:
+    <<: *app-base
+    container_name: store-admin
+    environment:
+      <<: *app-env
+      JAVA_OPTS: "-Xms192m -Xmx384m -Duser.timezone=Asia/Shanghai"
+    volumes:
+      - ./store-admin/target/store-admin-1.0.0.jar:/app/app.jar:ro
+    depends_on: *core-depends
+
+  gateway:
+    <<: *app-base
+    container_name: store-gateway
+    environment:
+      <<: *app-env
+      JAVA_OPTS: "-Xms128m -Xmx256m -Duser.timezone=Asia/Shanghai"
+    volumes:
+      - ./store-gateway/target/store-gateway-1.0.0.jar:/app/app.jar:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      nacos:
+        condition: service_started
+
+volumes:
+  mysql_data:
+  redis_data:
+  rabbitmq_data:
+  es_data:
+
+networks:
+  store-net:
+    driver: bridge

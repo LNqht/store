@@ -204,6 +204,7 @@
           navLink('/', '首页', currentPath === '/') +
           navLink('/products', '全部商品', onProducts) +
           navLink('/cart', '购物车<span class="badge" id="cart-badge"' + badgeStyle + '>' + (state.cartCount > 99 ? '99+' : state.cartCount) + '</span>') +
+          navLink('/collect', '我的收藏', currentPath === '/collect') +
           navLink('/orders', '我的订单', currentPath === '/orders' || currentPath === '/order') +
         '</nav>' +
         '<form class="search-form" id="search-form" role="search">' +

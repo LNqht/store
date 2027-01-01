@@ -121,9 +121,13 @@
                             window.location = '/admin/home';
                         });
                     } else{
-                        layer.msg('验证码错误',{icon:5,time:1000}, function () {
+                        // 之前这里固定提示“验证码错误”，会掩盖真正原因（如密码错误/参数校验失败）
+                        layer.msg(resp.msg || '登录失败',{icon:5,time:1800}, function () {
                             $("#loginBtn").removeAttr("disabled").removeClass("layui-btn-disabled");
                         });
+                        // 验证码一次性使用，失败后自动刷新并清空输入
+                        $("#captchaPic").attr("src",'/admin/captcha?date='+new Date().getTime());
+                        $("input[name='verCode']").val('');
                     }
                 },
                 faild:function (err){

@@ -249,8 +249,8 @@ INSERT IGNORE INTO `product`
   (8,  '小米电视 4A 65 英寸', '3', '4K 超高清 | 人工智能语音',
        '小米电视 4A 65 英寸，2GB+8GB 示例配置；演示数据。',
        '/public/imgs/appliance/MiTv-4A-65.png', 2999.00, 2699.00, 40, 21),
-  (9,  '米家洗衣机 Pro 10kg', '3', '直驱变频 | 高温除螨洗',
-       '米家洗衣机 Pro 10kg 演示商品，参数仅供学习使用。',
+  (9,  '米家洗烘一体机 10kg', '3', '洗烘一体 | 10kg 大容量',
+       '米家互联网洗烘一体机 10kg 演示商品，参数仅供学习使用。',
        '/public/imgs/appliance/Washer-Pro-10.png', 2299.00, 1999.00, 30, 12),
   (10, '米家空调 F3W1', '3', '新一级能效 | 智能控温',
        '米家空调 F3W1 演示商品，参数仅供学习使用。',
@@ -266,7 +266,10 @@ INSERT IGNORE INTO `product`
        '/public/imgs/accessory/protectingShell-Mi-9.png', 39.00, 29.00, 400, 310),
   (14, '小米 CC9 钢化膜', '4', '全屏覆盖 | 防指纹',
        '小米 CC9 钢化膜演示商品。',
-       '/public/imgs/accessory/protectingMen-Mi-CC9.png', 49.00, 35.00, 250, 130);
+       '/public/imgs/accessory/protectingMen-Mi-CC9.png', 49.00, 35.00, 250, 130),
+  (15, 'Redmi Note 8 Pro', '1', '6400 万四摄 | 液冷游戏芯',
+       'Redmi Note 8 Pro 手机，6GB+128GB 示例配置；演示数据。',
+       '/public/imgs/phone/Redmi-Note8-pro.png', 1399.00, 1199.00, 200, 141);
 
 INSERT IGNORE INTO `product_picture` (`id`, `product_id`, `product_picture`, `intro`) VALUES
   (1,  1, '/public/imgs/phone/picture/HUAWEI Pura 70-1.png', '商品详情图 1'),
@@ -284,10 +287,11 @@ INSERT IGNORE INTO `product_picture` (`id`, `product_id`, `product_picture`, `in
 
 USE `store_carousel`;
 
+-- 文案与跳转按图片实际内容对应：cms_1=Redmi Note 8，cms_2=Redmi Note 8 Pro，cms_4=米家洗烘一体机 10kg
 INSERT IGNORE INTO `carousel` (`carousel_id`, `img_path`, `describes`, `product_id`, `priority`) VALUES
-  (1, '/public/imgs/cms_1.jpg', '华为 Pura 70 系列', 1, 3),
-  (2, '/public/imgs/cms_2.jpg', '小米电视新品',     7, 2),
-  (3, '/public/imgs/cms_4.jpg', '智能家居专场',     10, 1);
+  (1, '/public/imgs/cms_1.jpg', 'Redmi Note 8 · 6GB+64GB 闪降 100 元', 6, 3),
+  (2, '/public/imgs/cms_2.jpg', 'Redmi Note 8 Pro · 6400 万四摄',      15, 2),
+  (3, '/public/imgs/cms_4.jpg', '米家洗烘一体机 10kg · 到手 ¥1999',      9, 1);
 
 USE `store_order`;
 

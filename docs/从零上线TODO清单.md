@@ -255,7 +255,7 @@
   docker compose exec mysql sh -c \
     'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -N -e "SELECT COUNT(*) FROM store_product.product; SELECT COUNT(*) FROM store_order.order_payment;"'
   ```
-- **为什么**：确认 `sql/init_full.sql` 真的执行了（8 库、11 表、14 商品、1 条支付记录），而不是只有系统库。
+- **为什么**：确认 `sql/init_full.sql` 真的执行了（8 库、11 表、15 商品、1 条支付记录），而不是只有系统库。
 - **完成标志**：输出 `14` 和 `1`。
 
 ### [ ] 4.4 失败时按清单排错，再决定是否重置

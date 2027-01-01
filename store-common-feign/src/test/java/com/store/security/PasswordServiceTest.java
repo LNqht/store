@@ -21,6 +21,14 @@ class PasswordServiceTest {
     }
 
     @Test
+    void legacyMd5WithLeadingZeroHashStillVerifies() {
+        // 种子管理员 admin123 的 MD5 以 0 开头：0532CD23C0816D6118D35323BFF58A52
+        // MD5Util 用 BigInteger 转十六进制会丢掉前导 0，必须补齐后才能比较。
+        assertTrue(passwordService.matches("admin123", "0532CD23C0816D6118D35323BFF58A52"));
+        assertFalse(passwordService.matches("admin124", "0532CD23C0816D6118D35323BFF58A52"));
+    }
+
+    @Test
     void legacyMd5StillVerifiesButIsMarkedLegacy() {
         String legacyHash = MD5Util.encode("old-password" + UserConstants.USER_SLAT);
         assertTrue(passwordService.isLegacyHash(legacyHash));

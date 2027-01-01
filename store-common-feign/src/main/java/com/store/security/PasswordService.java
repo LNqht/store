@@ -35,9 +35,18 @@ public class PasswordService {
         }
         try {
             String md5 = MD5Util.encode(rawPassword + UserConstants.USER_SLAT);
+            // MD5Util 用 BigInteger 转十六进制，哈希以 0 开头时会丢掉前导 0（如 admin123 的
+            // 0532CD23... 会变成 31 位 532CD23...），这里必须补齐到 32 位再比较。
+            while (md5.length() < 32) {
+                md5 = "0" + md5;
+            }
+            String normalizedStored = storedPassword.trim().toUpperCase();
+            while (normalizedStored.length() < 32) {
+                normalizedStored = "0" + normalizedStored;
+            }
             return MessageDigest.isEqual(
                     md5.getBytes(StandardCharsets.UTF_8),
-                    storedPassword.trim().toUpperCase().getBytes(StandardCharsets.UTF_8));
+                    normalizedStored.getBytes(StandardCharsets.UTF_8));
         } catch (RuntimeException e) {
             return false;
         }

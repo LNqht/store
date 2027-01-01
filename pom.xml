@@ -39,6 +39,9 @@
         <spring-cloud.version>Hoxton.SR10</spring-cloud.version>
         <mysql.version>5.1.47</mysql.version>
         <mybatis.version>2.1.1</mybatis.version>
+        <!-- mybatis-plus 3.5.2 需要 MyBatis 3.5.10+（如 @Update.databaseId()），
+             而 mybatis-spring-boot-starter 2.1.1 传递的是 3.5.3，必须显式锁定更高版本 -->
+        <mybatis.core.version>3.5.10</mybatis.core.version>
         <druid.version>1.2.5</druid.version>
         <mybatis-plus.version>3.5.2</mybatis-plus.version>
         <elasticsearch.version>7.12.1</elasticsearch.version>
@@ -76,6 +79,14 @@
                 <groupId>org.mybatis.spring.boot</groupId>
                 <artifactId>mybatis-spring-boot-starter</artifactId>
                 <version>${mybatis.version}</version>
+            </dependency>
+
+            <!-- 统一 MyBatis 核心版本，避免 mybatis-spring-boot-starter(2.1.1) 传递的 3.5.3
+                 覆盖 mybatis-plus 3.5.2 需要的 3.5.10，导致商品服务 @Update 注解启动报 NoSuchMethodError -->
+            <dependency>
+                <groupId>org.mybatis</groupId>
+                <artifactId>mybatis</artifactId>
+                <version>${mybatis.core.version}</version>
             </dependency>
 
             <dependency>

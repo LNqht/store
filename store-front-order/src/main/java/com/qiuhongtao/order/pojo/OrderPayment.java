@@ -20,6 +20,8 @@ public class OrderPayment implements Serializable {
     public static final String STATUS_PENDING = "PENDING";
     public static final String STATUS_PAID = "PAID";
     public static final String STATUS_CANCELLED = "CANCELLED";
+    /** 已通过售后申请并由支付宝原路退款成功 */
+    public static final String STATUS_REFUNDED = "REFUNDED";
 
     @TableId(type = IdType.AUTO)
     private Long id;

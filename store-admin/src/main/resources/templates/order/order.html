@@ -109,7 +109,7 @@
         {field: 'reason', minWidth: 180, title: '申请原因'},
         {field: 'status', width: 100, title: '状态', templet: function (d) {
             if (d.status === 'APPLIED') return '<span style="color:#ff9800">处理中</span>';
-            if (d.status === 'APPROVED') return '<span style="color:#16b777">已同意</span>';
+            if (d.status === 'APPROVED') return '<span style="color:#16b777">已退款</span>';
             if (d.status === 'REJECTED') return '<span style="color:#e0440c">已拒绝</span>';
             return d.status || '';
           }},
@@ -138,7 +138,7 @@
     table.on('tool(refundTableFilter)', function (obj) {
       if (obj.data.status !== 'APPLIED') return;
       var approve = obj.event === 'approve';
-      var tip = approve ? '通过该退款申请？通过后请到支付宝商户后台人工完成退款。' : '拒绝该退款申请？';
+      var tip = approve ? '通过该退款申请？系统将调用支付宝接口按原路退回买家支付账户（不可撤销）。' : '拒绝该退款申请？';
       var remark = window.prompt(tip + ' 可填写审核备注（选填）：', '');
       if (remark === null) return;
       $.post('/admin/order/refund/audit', {

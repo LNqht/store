@@ -1331,7 +1331,7 @@
 
   function refundStatusText(status) {
     if (status === 'APPLIED') return '售后处理中';
-    if (status === 'APPROVED') return '售后已通过';
+    if (status === 'APPROVED') return '已退款';
     if (status === 'REJECTED') return '售后被拒绝';
     return status || '';
   }
@@ -1486,7 +1486,7 @@
             orderActionButtons(head, refund) +
             '<a class="btn btn-ghost" href="#/orders">返回我的订单</a>' +
           '</div>' +
-          '<p class="form-note" style="margin-top:10px">支付状态由支付宝异步通知更新；待支付订单 15 分钟未支付会自动取消并释放库存。售后申请审核通过后由客服人工在支付宝后台完成退款。</p>' +
+          '<p class="form-note" style="margin-top:10px">支付状态由支付宝异步通知更新；待支付订单 15 分钟未支付会自动取消并释放库存。售后申请审核通过后通过支付宝原路退回买家原支付账户（余额/银行卡），订单状态变为「已退款」。</p>' +
         '</div>';
       bindOrderCardActions(view);
     });

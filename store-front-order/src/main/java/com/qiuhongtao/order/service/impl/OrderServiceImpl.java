@@ -3,8 +3,11 @@ package com.qiuhongtao.order.service.impl;
 import com.alibaba.fastjson.JSONObject;
 import com.alipay.api.AlipayClient;
 import com.alipay.api.internal.util.AlipaySignature;
+import com.alipay.api.domain.AlipayTradeRefundModel;
 import com.alipay.api.request.AlipayTradePagePayRequest;
+import com.alipay.api.request.AlipayTradeRefundRequest;
 import com.alipay.api.response.AlipayTradePagePayResponse;
+import com.alipay.api.response.AlipayTradeRefundResponse;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
@@ -495,6 +498,9 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         if (OrderPayment.STATUS_PAID.equals(payment.getStatus())) {
             return R.fail("订单已支付，暂不支持自助取消，请联系客服处理");
         }
+        if (OrderPayment.STATUS_REFUNDED.equals(payment.getStatus())) {
+            return R.fail("订单已退款，无法取消");
+        }
         if (!OrderPayment.STATUS_PENDING.equals(payment.getStatus())) {
             return R.fail("当前订单状态不可取消");
         }
@@ -612,6 +618,13 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         return R.ok("查询成功", records, total == null ? 0L : total);
     }
 
+    /**
+     * 审核售后申请：
+     * - 拒绝：APPLIED -> REJECTED（仅改状态，不动资金）；
+     * - 通过：先调用支付宝 alipay.trade.refund 原路退款（out_request_no=RF+refundId 幂等），
+     *   支付宝受理成功后才把售后单置为 APPROVED、把订单支付状态由 PAID 改为 REFUNDED；
+     *   支付宝失败时售后单保持 APPLIED，可修正后重试（不会误改状态）。
+     */
     @Override
     public R auditRefund(Long refundId, boolean approve, String remark) {
         if (refundId == null) {
@@ -628,18 +641,101 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         if (remarkTrim.length() > 200) {
             remarkTrim = remarkTrim.substring(0, 200);
         }
+        Date now = new Date();
+        if (!approve) {
+            UpdateWrapper<OrderRefund> uw = new UpdateWrapper<>();
+            uw.eq("refund_id", refundId)
+                    .eq("status", OrderRefund.STATUS_APPLIED)
+                    .set("status", OrderRefund.STATUS_REJECTED)
+                    .set("admin_remark", remarkTrim.isEmpty() ? null : remarkTrim)
+                    .set("audited_at", now);
+            int updated = orderRefundMapper.update(null, uw);
+            if (updated <= 0) {
+                return R.fail("该售后申请已处理，不能重复审核");
+            }
+            log.info("管理员拒绝售后申请 refundId={} orderId={}", refundId, refund.getOrderId());
+            return R.ok("已拒绝退款申请");
+        }
+        // 同意退款：校验订单当前仍为已支付、且为全额退款
+        OrderPayment payment = orderPaymentMapper.selectOne(new QueryWrapper<OrderPayment>()
+                .eq("order_id", refund.getOrderId()));
+        if (payment == null) {
+            return R.fail("订单不存在，无法退款");
+        }
+        if (!OrderPayment.STATUS_PAID.equals(payment.getStatus())) {
+            return R.fail("订单当前状态不可退款（仅已支付订单可原路退款）");
+        }
+        if (refund.getAmount() == null || payment.getTotalAmount() == null
+                || payment.getTotalAmount().compareTo(refund.getAmount()) != 0) {
+            return R.fail("退款金额与订单实付金额不一致，仅支持全额原路退款");
+        }
+        String fundChange;
+        try {
+            fundChange = refundViaAlipay(refund, remarkTrim.isEmpty() ? "用户申请退款" : remarkTrim);
+        } catch (IllegalStateException e) {
+            // 支付宝业务失败（交易不存在/已全额退款/余额不足等）：不改状态，管理员可重试
+            return R.fail(e.getMessage());
+        } catch (Exception e) {
+            log.error("调用支付宝退款接口异常 refundId={} orderId={}", refundId, refund.getOrderId(), e);
+            return R.fail("调用支付宝退款接口异常，请稍后重试");
+        }
+        String tail = "Y".equalsIgnoreCase(fundChange)
+                ? "支付宝原路退款成功（资金已退回买家原支付账户）"
+                : "支付宝退款受理成功（fund_change=" + fundChange + "）";
+        String autoRemark = remarkTrim.isEmpty() ? tail : remarkTrim + "；" + tail;
+        if (autoRemark.length() > 250) {
+            autoRemark = autoRemark.substring(0, 250);
+        }
         UpdateWrapper<OrderRefund> uw = new UpdateWrapper<>();
         uw.eq("refund_id", refundId)
                 .eq("status", OrderRefund.STATUS_APPLIED)
-                .set("status", approve ? OrderRefund.STATUS_APPROVED : OrderRefund.STATUS_REJECTED)
-                .set("admin_remark", remarkTrim.isEmpty() ? null : remarkTrim)
-                .set("audited_at", new Date());
+                .set("status", OrderRefund.STATUS_APPROVED)
+                .set("admin_remark", autoRemark)
+                .set("audited_at", now);
         int updated = orderRefundMapper.update(null, uw);
         if (updated <= 0) {
-            return R.fail("该售后申请已处理，不能重复审核");
+            // 支付宝已原路退款（幂等），只是售后单被并发改了状态，记录日志便于对账
+            log.warn("支付宝已退款但售后单状态已被并发修改 refundId={}", refundId);
         }
-        log.info("管理员审核售后申请 refundId={} orderId={} approve={}", refundId, refund.getOrderId(), approve);
-        return R.ok(approve ? "已通过退款申请（请人工在支付宝后台完成退款）" : "已拒绝退款申请");
+        UpdateWrapper<OrderPayment> payUpdate = new UpdateWrapper<>();
+        payUpdate.eq("order_id", refund.getOrderId())
+                .eq("status", OrderPayment.STATUS_PAID)
+                .set("status", OrderPayment.STATUS_REFUNDED);
+        int payUpdated = orderPaymentMapper.update(null, payUpdate);
+        log.info("管理员通过售后申请并完成原路退款 refundId={} orderId={} fundChange={} payUpdated={}",
+                refundId, refund.getOrderId(), fundChange, payUpdated);
+        return R.ok("已通过退款申请，支付宝已原路退款");
+    }
+
+    /**
+     * 调用支付宝「电脑网站支付」原路退款接口（alipay.trade.refund）。
+     * - out_trade_no 使用我方订单号（支付时即以此下单），支付宝据此找到原交易，退款原路退回买家支付账户（余额/银行卡）；
+     * - out_request_no 固定为 "RF" + refundId：部分退款/重试场景下支付宝按退款请求号幂等，重复调用不会多退；
+     * - 成功返回支付宝 fund_change（Y=资金发生变动），业务失败抛 IllegalStateException（消息可直接展示给管理员）。
+     */
+    protected String refundViaAlipay(OrderRefund refund, String reason) throws Exception {
+        AlipayTradeRefundModel model = new AlipayTradeRefundModel();
+        model.setOutTradeNo(String.valueOf(refund.getOrderId()));
+        model.setRefundAmount(refund.getAmount().toPlainString());
+        model.setRefundReason(reason);
+        model.setOutRequestNo("RF" + refund.getRefundId());
+        AlipayTradeRefundRequest request = new AlipayTradeRefundRequest();
+        request.setBizModel(model);
+        AlipayTradeRefundResponse response = alipayClient.execute(request);
+        if (response == null) {
+            throw new IllegalStateException("支付宝退款接口无响应，请稍后重试");
+        }
+        if (!response.isSuccess()) {
+            String msg = response.getSubMsg() != null && !response.getSubMsg().isEmpty()
+                    ? response.getSubMsg() : response.getMsg();
+            log.warn("支付宝退款失败 refundId={} orderId={} code={} subCode={} msg={}",
+                    refund.getRefundId(), refund.getOrderId(), response.getCode(), response.getSubCode(), msg);
+            throw new IllegalStateException("支付宝退款失败：" + (msg == null ? "未知错误" : msg));
+        }
+        log.info("支付宝原路退款成功 refundId={} orderId={} tradeNo={} refundFee={} fundChange={} buyer={}",
+                refund.getRefundId(), refund.getOrderId(), response.getTradeNo(), response.getRefundFee(),
+                response.getFundChange(), response.getBuyerLogonId());
+        return response.getFundChange() == null ? "" : response.getFundChange();
     }
 
     @Override

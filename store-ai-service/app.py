@@ -26,6 +26,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 # ----------------------------------------------------------------------------- 配置
@@ -450,7 +451,7 @@ def format_products(items: List[Dict[str, Any]], header: str) -> str:
 
 
 # 口语别名 -> 检索关键词（避免“充电宝”被“充电”抢先匹配成充电器）
-PRODUCT_ALIASES = [("充电宝", "移动电源"), ("手机壳", "保护壳"), ("平板", "平板"), ("笔记本", "电脑"), ("洗烘一体机", "洗烘一体机")]
+PRODUCT_ALIASES = [("充电宝", "移动电源"), ("手机壳", "保护壳"), ("平板", "平板"), ("笔记本", "电脑"), ("洗烘一体机", "洗烘一体机"), ("洗衣机", "洗烘一体机")]
 
 
 def extract_product_query(message: str) -> str:
@@ -601,3 +602,165 @@ def chat(body: ChatIn, request: Request, authorization: Optional[str] = Header(d
         "tool_calls": result.get("tool_calls") or [],
         "latency_ms": latency_ms,
     }
+
+
+# ----------------------------------------------------------------------------- SSE 流式输出
+def sse_event(payload: Dict[str, Any]) -> str:
+    return "data: " + json.dumps(payload, ensure_ascii=False) + "\n\n"
+
+
+def iter_llm_stream(messages: List[Dict[str, Any]], tools: Optional[List[Dict[str, Any]]], state: Dict[str, Any]):
+    """发起一次流式 chat/completions，逐段 yield 文本增量；工具调用参数增量累积到 state 中。"""
+    url = LLM_BASE_URL + "/chat/completions"
+    payload: Dict[str, Any] = {"model": LLM_MODEL, "messages": messages, "temperature": 0.3, "stream": True}
+    if tools:
+        payload["tools"] = tools
+        payload["tool_choice"] = "auto"
+    req = urllib.request.Request(
+        url, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"), method="POST",
+        headers={"Content-Type": "application/json", "Accept": "text/event-stream", "Authorization": "Bearer " + LLM_API_KEY},
+    )
+    with urllib.request.urlopen(req, timeout=LLM_TIMEOUT) as resp:
+        for raw in resp:
+            line = raw.decode("utf-8", errors="replace").strip()
+            if not line.startswith("data:"):
+                continue
+            data_str = line[5:].strip()
+            if data_str == "[DONE]":
+                break
+            try:
+                chunk = json.loads(data_str)
+            except Exception:  # noqa: BLE001
+                continue
+            for choice in chunk.get("choices") or []:
+                delta = choice.get("delta") or {}
+                piece = delta.get("content")
+                if piece:
+                    state["content"] += piece
+                    yield piece
+                for tc in delta.get("tool_calls") or []:
+                    idx = tc.get("index", len(state["tool_calls"]))
+                    slot = state["tool_calls"].setdefault(idx, {"id": "", "name": "", "arguments": ""})
+                    if tc.get("id"):
+                        slot["id"] = tc["id"]
+                    fn = tc.get("function") or {}
+                    if fn.get("name"):
+                        slot["name"] = fn["name"] if not slot["name"] else slot["name"] + fn["name"]
+                    if fn.get("arguments"):
+                        slot["arguments"] += fn["arguments"]
+                if choice.get("finish_reason"):
+                    state["finish"] = choice.get("finish_reason")
+
+
+def stream_rule_answer(message: str, auth_header: Optional[str]):
+    result = answer_with_rules(message, auth_header)
+    yield sse_event({"type": "start", "mode": "rule"})
+    answer = result.get("answer") or ""
+    chunk_size = 18
+    for i in range(0, len(answer), chunk_size):
+        yield sse_event({"type": "delta", "content": answer[i:i + chunk_size]})
+        time.sleep(0.008)
+    yield sse_event({
+        "type": "done", "mode": "rule", "citations": result.get("citations") or [],
+        "tool_calls": result.get("tool_calls") or [], "latency_ms": 0,
+    })
+
+
+def generate_stream(message: str, session_id: str, auth_header: Optional[str], trace_id: str):
+    started = time.time()
+    if not LLM_API_KEY:
+        for ev in stream_rule_answer(message, auth_header):
+            if ev.startswith('data: {"type": "done"'):
+                yield ev  # 延迟的占位事件无实际影响，下面直接补发 done 已包含
+            else:
+                yield ev
+        log("chat_stream_done", trace_id=trace_id, mode="rule")
+        return
+
+    messages: List[Dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}]
+    messages.extend(get_history(session_id))
+    messages.append({"role": "user", "content": message})
+    citations: List[Dict[str, Any]] = []
+    trace: List[Dict[str, Any]] = []
+    any_text = False
+    yield sse_event({"type": "start", "mode": "llm", "trace_id": trace_id})
+
+    for step in range(MAX_STEPS):
+        state: Dict[str, Any] = {"content": "", "tool_calls": {}, "finish": None}
+        try:
+            for piece in iter_llm_stream(messages, TOOLS_SCHEMA, state):
+                any_text = True
+                yield sse_event({"type": "delta", "content": piece})
+        except Exception as exc:  # noqa: BLE001
+            log("llm_stream_failed", trace_id=trace_id, error=str(exc)[:200])
+            break
+        if state["tool_calls"]:
+            tcs = []
+            for idx in sorted(state["tool_calls"].keys()):
+                v = state["tool_calls"][idx]
+                tcs.append({"id": v["id"] or ("call_" + str(idx)), "type": "function",
+                            "function": {"name": v["name"], "arguments": v["arguments"]}})
+            messages.append({"role": "assistant", "content": state["content"] or "", "tool_calls": tcs})
+            for tc in tcs:
+                name = tc["function"]["name"]
+                try:
+                    args = json.loads(tc["function"]["arguments"] or "{}")
+                except Exception:  # noqa: BLE001
+                    args = {}
+                yield sse_event({"type": "tool", "name": name})
+                outcome = execute_tool(name, args, auth_header)
+                citations.extend(outcome.get("citations") or [])
+                trace.append({"name": name, "args": args, "summary": outcome.get("summary")})
+                yield sse_event({"type": "tool_done", "name": name, "summary": outcome.get("summary")})
+                messages.append({"role": "tool", "tool_call_id": tc["id"],
+                                 "content": json.dumps(outcome.get("result"), ensure_ascii=False)[:4000]})
+            continue
+        answer = state["content"].strip()
+        if answer:
+            remember(session_id, "user", message)
+            remember(session_id, "assistant", answer)
+            yield sse_event({"type": "done", "mode": "llm", "citations": dedupe_citations(citations),
+                             "tool_calls": trace, "latency_ms": int((time.time() - started) * 1000), "trace_id": trace_id})
+            log("chat_stream_done", trace_id=trace_id, mode="llm", latency_ms=int((time.time() - started) * 1000))
+            return
+        break
+
+    if any_text:
+        # 已流式输出部分内容后中断：保留已输出内容并给出提示，不覆盖用户已看到的内容
+        yield sse_event({"type": "delta", "content": "\n\n（回答生成中断，请稍后重试）"})
+        yield sse_event({"type": "done", "mode": "llm", "citations": dedupe_citations(citations), "tool_calls": trace,
+                         "latency_ms": int((time.time() - started) * 1000), "trace_id": trace_id})
+        log("chat_stream_done", trace_id=trace_id, mode="llm_partial")
+        return
+
+    # 还没输出任何文本就失败：清空并降级为规则检索模式
+    yield sse_event({"type": "reset", "mode": "rule"})
+    result = answer_with_rules(message, auth_header)
+    answer = result.get("answer") or ""
+    for i in range(0, len(answer), 18):
+        yield sse_event({"type": "delta", "content": answer[i:i + 18]})
+        time.sleep(0.008)
+    yield sse_event({"type": "done", "mode": "rule", "citations": result.get("citations") or [],
+                     "tool_calls": result.get("tool_calls") or [],
+                     "latency_ms": int((time.time() - started) * 1000), "trace_id": trace_id})
+    log("chat_stream_done", trace_id=trace_id, mode="rule_fallback")
+
+
+@app.post("/chat/stream")
+def chat_stream(body: ChatIn, request: Request, authorization: Optional[str] = Header(default=None)):
+    """SSE 流式对话：逐段返回 `data: {json}\n\n` 事件。
+    事件类型：start(mode) / tool / tool_done / delta(content) / reset(mode) / done(citations,tool_calls,latency_ms) / error。
+    """
+    trace_id = uuid.uuid4().hex[:12]
+    client_ip = (request.client.host if request.client else "unknown") or "unknown"
+    check_rate_limit(client_ip)
+    message = (body.message or "").strip()
+    if not message:
+        raise HTTPException(status_code=400, detail="问题不能为空")
+    if len(message) > MAX_MESSAGE_LEN:
+        raise HTTPException(status_code=400, detail="问题过长，请控制在 %d 字以内" % MAX_MESSAGE_LEN)
+    session_id = (body.session_id or "").strip()[:64] or uuid.uuid4().hex
+    log("chat_stream_start", trace_id=trace_id, session=session_id, len=len(message))
+    headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Connection": "keep-alive"}
+    return StreamingResponse(generate_stream(message, session_id, authorization, trace_id),
+                             media_type="text/event-stream", headers=headers)

@@ -44,8 +44,10 @@ store-ai-service/
 |---|---|
 | `GET /health` | 健康检查：`{status, llm_configured, model, kb_chunks, gateway_url}` |
 | `POST /chat` | 请求 `{message(≤500字), session_id?}`，Header 可选 `Authorization: Bearer <JWT>`；返回 `{trace_id, session_id, mode: llm\|rule, answer, citations[], tool_calls[], latency_ms}` |
+| `POST /chat/stream` | **SSE 流式对话**，返回 `text/event-stream`；事件：`start(mode)` → `tool` / `tool_done` → 多个 `delta(content)` → `done(citations, tool_calls, latency_ms)`（LLM 中途失败会发 `reset(mode=rule)` 并降级为规则流式输出） |
 
-外部入口（经 Nginx 同源代理）：`http://<VM_IP>:8080/ai/chat`、`http://<VM_IP>:8080/ai/health`（网关直连 `:3000/ai/**` 同样可用）。
+外部入口（经 Nginx 同源代理）：`http://<VM_IP>:8080/ai/chat`、`http://<VM_IP>:8080/ai/chat/stream`、`http://<VM_IP>:8080/ai/health`（网关直连 `:3000/ai/**` 同样可用）。
+Nginx 为 `/ai/` 单独配置了 `proxy_buffering off`，保证 SSE 逐段下发不会被缓冲。前端悬浮窗默认走 `/ai/chat/stream`，回答逐字出现。
 Python 服务仅绑定 `127.0.0.1:8090` 到宿主机，不直接对外暴露。
 
 ## 4. 工程化设计
@@ -61,6 +63,7 @@ Python 服务仅绑定 `127.0.0.1:8090` 到宿主机，不直接对外暴露。
 | 引用溯源 | FAQ 回答返回 `citations[{title, source, snippet}]`，前端展示「参考：章节（文件）」 |
 | 日志 | 每次对话输出 `chat_done trace_id mode latency_ms session tools`，LLM 失败输出 `llm_failed_fallback_rule` |
 | 评测 | `eval/run_eval.py` 自动跑 68 条用例（登录 alice 测订单类），返回分类通过率与失败原因 |
+| CI | `.github/workflows/ci.yml` 的 `ai-eval` job：用 `eval/mock_gateway.py` 模拟只读商品/订单接口，启动无 Key 的规则模式 AI 服务，自动跑 68 条评测（必须 100%）+ `/chat/stream` SSE 冒烟测试；另一个 `build-and-test` job 跑 Maven 27 个单测 |
 
 ## 5. 评测结果（2026-01-01，VM 上实测）
 
@@ -104,6 +107,13 @@ product        18/18  100.0%
 
 唯一未命中的是 `edge-01`（输入 `???`）：大模型给出了友好的能力引导（而不是“未找到”），属判定词表差异而非错误回答。
 
+### 5.1 SSE 流式实测（2026-01-01）
+```bash
+curl -sN -X POST http://127.0.0.1:8080/ai/chat/stream -H 'Content-Type: application/json' \
+  -d '{"message":"退货政策是什么？","session_id":"sse-1"}'
+```
+单次请求输出 364 行 SSE：`start(mode=llm)` → `tool(faq_search)` → `tool_done` → **178 个 `delta`** 文本增量 → `done(citations, tool_calls, latency_ms=1755)`；前端悬浮窗逐字渲染，回答下方展示模式/工具/耗时/引用来源。
+
 ## 6. 如何启用真实大模型（DeepSeek / 通义等 OpenAI 兼容服务）
 
 1. 到 DeepSeek 开放平台创建 API Key（或通义 DashScope 兼容模式地址与 Key）；
@@ -139,7 +149,7 @@ product        18/18  100.0%
 1. LLM 模式已用 DeepSeek `deepseek-chat` 实测：67/68 = 98.5%，平均延迟 1143ms（未命中 1 条为 `???` 的友好引导，属判定词表差异）；规则模式 68/68、平均 4ms；
 2. 检索目前是 BM25（字+二元组），未用向量嵌入；可升级为 pgvector / ES kNN + 混合检索（TODO 7.3 后续）；
 3. 未接入 Langfuse/OTel 链路追踪，目前是 `trace_id` 结构化日志；生产可加 Prometheus 指标（QPS、P95 延迟、工具成功率、降级率）；
-4. 评测集 68 条可继续扩充到 150+，并加入 CI job 自动跑（当前 CI 只跑 Maven 单测）；
+4. 评测集 68 条可继续扩充到 150+；CI 已接入规则模式 68 条评测与 SSE 冒烟测试（LLM 模式因需要真实 Key 未放进 CI，本地用 `AI_LLM_API_KEY` 时跑同一脚本即可）；
 5. 只读 Agent 不处理退款/改价等写操作（有意设计）。
 
 ## 9. 简历可写的要点（示例）

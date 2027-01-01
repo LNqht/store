@@ -145,6 +145,7 @@ scripts/
 - 2026-12-31：在本机 MySQL 8.0.41 上实际导入 `sql/init_full.sql` 成功——8 个库、11 张表全部建立，`verify_seed.sql` 的 11 项行数全部符合预期；`store_app` 账号连接与查询验证通过；
 - 2026-12-31：`mvn -o -B -DskipTests package` 成功生成 11 个可执行 Spring Boot jar（均已 `repackage`）；Docker Compose 部署文件已提供（未在本机 Docker 运行验证，本机未安装 Docker；请按 Docker 部署指南在 Linux VM 上执行）；
 - 2027-01-01：新增用户主动取消订单 `POST /order/cancel`（条件更新 PENDING→CANCELLED + 复用 `releaseStock` 回补库存 + 幂等/已支付拒绝），前端「我的订单」增加「取消订单」；实测：下单后库存 399→398→取消后 399、二次取消幂等成功、已支付种子订单被拒、无 token 401；订单单测增至 10 个（全量 27 个）；
+- 2027-01-01：AI 助手升级为 SSE 流式输出（`POST /ai/chat/stream`；Nginx `/ai/` 关闭代理缓冲；前端悬浮窗逐字渲染，实测单次 178 个 delta + 工具事件）；评测接入 GitHub Actions：`ai-eval` job 用 `eval/mock_gateway.py` 模拟网关跑 68 条黄金评测（68/68 通过）+ SSE 冒烟测试；
 - 2027-01-01：可观测性上线——所有业务服务与网关接入 Actuator `/actuator/health`（网关与 product/order 实测 UP），网关 `TraceIdGlobalFilter` + 服务 `TraceIdFilter` 实现 `X-Request-Id` 全链路透传与日志 `[traceId]` 输出（`demo-trace-888` 实测网关/product 日志同 id 命中）；
 - 2027-01-01：`mvn -o -B test` 全模块通过 22 个测试（common 17：JWT/鉴权/BCrypt/MD5 前导零兼容/Feign 透传/启动冒烟；order 5：继续支付 5 条路径单测）；新增 GitHub Actions CI；
 - 2027-01-01：新增 AI 导购/客服助手 `store-ai-service`（FastAPI + RAG + 只读工具 + 规则降级），VM 上 Docker 构建运行并通过 68/68 条黄金评测（规则模式，平均 4ms）；配置 DeepSeek `deepseek-chat` 后 LLM 模式实测 67/68 = 98.5%（平均 1143ms）；已接入网关 `/ai/**` 与前端悬浮窗；

@@ -1431,6 +1431,31 @@
       panel.setAttribute('aria-hidden', 'true');
       fab.style.display = '';
     }
+    function renderAiAnswer(text) {
+      return esc(text).replace(/#\/product\/(\d+)/g, '<a href="#/product/$1">查看商品 #$1</a>');
+    }
+    function buildAiMeta(bubble, meta) {
+      qs('.ai-msg-meta, .ai-msg-cites', bubble).forEach(function (n) { bubble.removeChild(n); });
+      meta = meta || {};
+      var hasMeta = !!meta.mode || (meta.tool_calls && meta.tool_calls.length) || (meta.citations && meta.citations.length);
+      if (!hasMeta) return;
+      var m = document.createElement('div');
+      m.className = 'ai-msg-meta';
+      var bits = [];
+      if (meta.mode) bits.push(meta.mode === 'llm' ? '大模型模式' : '规则检索模式');
+      if (meta.tool_calls && meta.tool_calls.length) {
+        bits.push('工具: ' + meta.tool_calls.map(function (t) { return t.name; }).join(' → '));
+      }
+      if (meta.latency_ms != null) bits.push(meta.latency_ms + ' ms');
+      m.textContent = bits.join(' · ');
+      bubble.appendChild(m);
+      if (meta.citations && meta.citations.length) {
+        var c = document.createElement('div');
+        c.className = 'ai-msg-cites';
+        c.textContent = '参考: ' + meta.citations.map(function (x) { return x.title + '（' + x.source + '）'; }).join('；');
+        bubble.appendChild(c);
+      }
+    }
     function sendMessage(text) {
       text = (text || '').trim();
       if (!text || busy) return;
@@ -1438,37 +1463,93 @@
       input.value = '';
       sendBtn.disabled = true;
       appendUser(text);
-      var typing = document.createElement('div');
-      typing.className = 'ai-msg bot ai-typing';
-      typing.textContent = '正在思考…';
-      messages.appendChild(typing);
+      var bubble = document.createElement('div');
+      bubble.className = 'ai-msg bot';
+      var body = document.createElement('div');
+      body.innerHTML = '<span class="ai-typing">正在思考…</span>';
+      bubble.appendChild(body);
+      messages.appendChild(bubble);
       scrollBottom();
-      var headers = { 'Content-Type': 'application/json' };
+
+      var acc = '';
+      var gotDone = false;
+      var meta = { mode: null, tool_calls: [], citations: [], latency_ms: null };
+      function renderBody() { body.innerHTML = renderAiAnswer(acc); scrollBottom(); }
+      function setTyping(t) { body.innerHTML = '<span class="ai-typing">' + esc(t) + '</span>'; scrollBottom(); }
+      function handleEvent(ev) {
+        if (!ev || !ev.type) return;
+        if (ev.type === 'start') {
+          meta.mode = ev.mode || meta.mode;
+          if (ev.mode === 'llm' && !acc) setTyping('大模型正在生成…');
+        } else if (ev.type === 'reset') {
+          acc = '';
+          meta.mode = ev.mode || 'rule';
+          meta.tool_calls = [];
+          meta.citations = [];
+          renderBody();
+        } else if (ev.type === 'tool') {
+          setTyping('正在调用工具：' + ev.name + '…');
+        } else if (ev.type === 'delta') {
+          if (!acc) body.innerHTML = '';
+          acc += (ev.content || '');
+          renderBody();
+        } else if (ev.type === 'done') {
+          gotDone = true;
+          meta.mode = ev.mode || meta.mode;
+          meta.tool_calls = ev.tool_calls || meta.tool_calls || [];
+          meta.citations = ev.citations || meta.citations || [];
+          meta.latency_ms = ev.latency_ms;
+          if (!acc) acc = '（无回答）';
+          renderBody();
+          buildAiMeta(bubble, meta);
+          scrollBottom();
+        } else if (ev.type === 'error') {
+          acc += '\n[错误] ' + (ev.message || '未知错误');
+          renderBody();
+        }
+      }
+
+      var headers = { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' };
       if (state.token) headers['Authorization'] = 'Bearer ' + state.token;
-      fetch(API_BASE + '/ai/chat', {
+      fetch(API_BASE + '/ai/chat/stream', {
         method: 'POST',
         headers: headers,
         body: JSON.stringify({ message: text, session_id: currentSession() })
       }).then(function (res) {
-        return res.text().then(function (t) {
-          var data = null;
-          try { data = t ? JSON.parse(t) : null; } catch (e) { /* ignore */ }
-          return { ok: res.ok, status: res.status, data: data };
-        });
-      }).then(function (r) {
-        if (typing.parentNode) typing.parentNode.removeChild(typing);
-        if (!r.ok) {
-          var detail = r.data && (r.data.detail || r.data.msg);
-          if (detail && typeof detail !== 'string') detail = JSON.stringify(detail);
-          appendBot('AI 助手暂时不可用：' + (detail || ('HTTP ' + r.status)) + '，请稍后再试。', {});
-          return;
+        if (!res.ok || !res.body) {
+          return res.text().then(function (t) {
+            var d = null;
+            try { d = t ? JSON.parse(t) : null; } catch (e) { /* ignore */ }
+            var detail = d && (d.detail || d.msg);
+            if (detail && typeof detail !== 'string') detail = JSON.stringify(detail);
+            throw new Error(detail || ('HTTP ' + res.status));
+          });
         }
-        var d = r.data || {};
-        if (d.session_id) sessionStorage.setItem('store_ai_session', d.session_id);
-        appendBot(d.answer || '（无回答）', d);
+        var reader = res.body.getReader();
+        var decoder = new TextDecoder('utf-8');
+        var buffer = '';
+        function pump() {
+          return reader.read().then(function (r) {
+            if (r.done) return;
+            buffer += decoder.decode(r.value, { stream: true });
+            var idx;
+            while ((idx = buffer.indexOf('\n\n')) >= 0) {
+              var block = buffer.slice(0, idx);
+              buffer = buffer.slice(idx + 2);
+              block.split('\n').forEach(function (line) {
+                if (line.indexOf('data:') === 0) {
+                  try { handleEvent(JSON.parse(line.slice(5).trim())); } catch (e) { /* ignore */ }
+                }
+              });
+            }
+            return pump();
+          });
+        }
+        return pump().then(function () {
+          if (!gotDone && !acc) setTyping('连接已结束但未收到回答，请重试');
+        });
       }).catch(function (err) {
-        if (typing.parentNode) typing.parentNode.removeChild(typing);
-        appendBot('网络异常，无法连接 AI 助手：' + (err && err.message ? err.message : '未知错误'), {});
+        setTyping('AI 助手暂时不可用：' + (err && err.message ? err.message : '未知错误'));
       }).then(function () {
         busy = false;
         sendBtn.disabled = false;

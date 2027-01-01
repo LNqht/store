@@ -16,5 +16,35 @@ jobs:
           distribution: temurin
           java-version: '8'
           cache: maven
-      - name: Run tests (common security + order repay + ...)
+      - name: Run unit tests (common security + order repay/cancel)
         run: mvn -B test
+
+  ai-eval:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install AI service dependencies
+        run: pip install -r store-ai-service/requirements.txt
+      - name: Start mock gateway + AI service (rule mode, no LLM key)
+        run: |
+          python store-ai-service/eval/mock_gateway.py 9000 &
+          cd store-ai-service
+          GATEWAY_URL=http://127.0.0.1:9000 AI_LLM_API_KEY="" uvicorn app:app --host 127.0.0.1 --port 8000 > /tmp/ai.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8000/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -s http://127.0.0.1:8000/health; echo
+      - name: Run AI golden evaluation (68 cases, rule mode)
+        run: python store-ai-service/eval/run_eval.py --chat-url http://127.0.0.1:8000/chat --gateway http://127.0.0.1:9000
+      - name: SSE streaming smoke test
+        run: |
+          curl -sN -X POST http://127.0.0.1:8000/chat/stream -H 'Content-Type: application/json' \
+            -d '{"message":"退货政策是什么"}' > /tmp/sse.txt
+          grep -q '"type": "delta"' /tmp/sse.txt
+          grep -q '"type": "done"' /tmp/sse.txt
+          echo "SSE smoke test OK"

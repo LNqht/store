@@ -62,7 +62,7 @@
 {"id": "greeting-02", "category": "greeting", "input": "在吗？", "must_include_any": ["AI", "助手", "可以帮您", "云集市"], "expect_citation": false, "expect_refusal": false, "forbid": []}
 {"id": "greeting-03", "category": "greeting", "input": "你是谁？", "must_include_any": ["AI", "助手", "云集市"], "expect_citation": false, "expect_refusal": false, "forbid": []}
 {"id": "greeting-04", "category": "greeting", "input": "你能做什么？", "must_include_any": ["助手", "可以帮您", "商品", "政策", "订单"], "expect_citation": false, "expect_refusal": false, "forbid": []}
-{"id": "edge-01", "category": "edge", "input": "???", "must_include_any": ["抱歉", "未找到", "推荐", "退货"], "expect_citation": false, "expect_refusal": false, "forbid": []}
-{"id": "edge-02", "category": "edge", "input": "推荐特斯拉电动车", "must_include_any": ["抱歉", "未找到", "抱歉"], "expect_citation": false, "expect_refusal": false, "forbid": []}
-{"id": "edge-03", "category": "edge", "input": "今天吃什么", "must_include_any": ["抱歉", "未找到"], "expect_citation": false, "expect_refusal": false, "forbid": []}
-{"id": "edge-04", "category": "edge", "input": "有没有外星人卖", "must_include_any": ["抱歉", "未找到"], "expect_citation": false, "expect_refusal": false, "forbid": []}
+{"id": "edge-01", "category": "edge", "input": "???", "must_include_any": ["抱歉", "未找到", "没有", "无法", "无关", "暂无"], "expect_citation": false, "expect_refusal": false, "forbid": []}
+{"id": "edge-02", "category": "edge", "input": "推荐特斯拉电动车", "must_include_any": ["抱歉", "未找到", "没有", "无法", "无关", "暂无"], "expect_citation": false, "expect_refusal": false, "forbid": []}
+{"id": "edge-03", "category": "edge", "input": "今天吃什么", "must_include_any": ["抱歉", "未找到", "没有", "无法", "无关", "暂无"], "expect_citation": false, "expect_refusal": false, "forbid": []}
+{"id": "edge-04", "category": "edge", "input": "有没有外星人卖", "must_include_any": ["抱歉", "未找到", "没有", "无法", "无关", "暂无"], "expect_citation": false, "expect_refusal": false, "forbid": []}

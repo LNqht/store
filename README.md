@@ -144,7 +144,7 @@ scripts/
 - 2026-12-31：在本机 MySQL 8.0.41 上实际导入 `sql/init_full.sql` 成功——8 个库、11 张表全部建立，`verify_seed.sql` 的 11 项行数全部符合预期；`store_app` 账号连接与查询验证通过；
 - 2026-12-31：`mvn -o -B -DskipTests package` 成功生成 11 个可执行 Spring Boot jar（均已 `repackage`）；Docker Compose 部署文件已提供（未在本机 Docker 运行验证，本机未安装 Docker；请按 Docker 部署指南在 Linux VM 上执行）；
 - 2027-01-01：`mvn -o -B test` 全模块通过 22 个测试（common 17：JWT/鉴权/BCrypt/MD5 前导零兼容/Feign 透传/启动冒烟；order 5：继续支付 5 条路径单测）；新增 GitHub Actions CI；
-- 2027-01-01：新增 AI 导购/客服助手 `store-ai-service`（FastAPI + RAG + 只读工具 + 规则降级），VM 上 Docker 构建运行并通过 68/68 条黄金评测（规则模式，平均 4ms）；已接入网关 `/ai/**` 与前端悬浮窗；
+- 2027-01-01：新增 AI 导购/客服助手 `store-ai-service`（FastAPI + RAG + 只读工具 + 规则降级），VM 上 Docker 构建运行并通过 68/68 条黄金评测（规则模式，平均 4ms）；配置 DeepSeek `deepseek-chat` 后 LLM 模式实测 67/68 = 98.5%（平均 1143ms）；已接入网关 `/ai/**` 与前端悬浮窗；
 - 2027-01-01：修复依赖冲突——根 `pom.xml` 显式锁定 MyBatis 3.5.10（`mybatis-plus 3.5.2` 需要，原先被 `mybatis-spring-boot-starter 2.1.1` 传递的 3.5.3 覆盖，导致 `store-front-product` 在 VM 上启动报 `NoSuchMethodError: org.apache.ibatis.annotations.Update.databaseId()` 反复重启）；已重新 `mvn -o -B -DskipTests package` 成功；
 - 2027-01-01：新增消费者前端 `store-front-web/` 与 Compose `web` 服务（8080）；`node --check store-front-web/assets/app.js` 语法检查通过；接口字段逐一对照后端控制器实现；Nginx 托管与反代未在本机实际运行（无 Docker），待 VM 上验收；
 - 端到端运行尚未在真实中间件/支付宝沙箱环境中验证，请按文档完成冒烟测试。

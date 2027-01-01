@@ -51,7 +51,7 @@ public class AuthInterceptor implements HandlerInterceptor {
             "/user/address/*",
             "/cart/save", "/cart/list", "/cart/update", "/cart/remove",
             "/collect/save", "/collect/list", "/collect/remove",
-            "/order/save", "/order/list"
+            "/order/save", "/order/list", "/order/pay"
     );
 
     public AuthInterceptor(JwtUtil jwtUtil) {

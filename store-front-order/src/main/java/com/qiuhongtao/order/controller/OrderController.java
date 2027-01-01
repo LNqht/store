@@ -51,6 +51,28 @@ public class OrderController {
     }
 
     /**
+     * 待支付订单继续支付：重新生成支付宝支付表单（仅本人、仅 PENDING 且未超时）
+     */
+    @PostMapping("/pay")
+    public Object pay(@RequestBody Map<String, Object> body) {
+        Integer userId = AuthContext.userId();
+        if (userId == null) {
+            return R.NO_LOGIN();
+        }
+        Object raw = body == null ? null : body.get("order_id");
+        if (raw == null || String.valueOf(raw).trim().isEmpty()) {
+            return R.fail("订单号不能为空");
+        }
+        long orderId;
+        try {
+            orderId = Long.parseLong(String.valueOf(raw).trim());
+        } catch (NumberFormatException e) {
+            return R.fail("订单号格式不正确");
+        }
+        return orderService.repay(orderId, userId);
+    }
+
+    /**
      * 管理端：检查订单是否包含某商品（ADMIN）
      */
     @PostMapping("/check")

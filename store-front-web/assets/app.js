@@ -1231,6 +1231,9 @@
             '<div style="font-weight:600">' + money(Number(o.product_price || 0) * Number(o.product_num || 0)) + '</div>' +
           '</div>';
         }).join('');
+        var repayBtn = head.pay_status === 'PENDING'
+          ? '<button class="btn btn-primary btn-sm" type="button" data-repay="' + esc(head.order_id) + '">继续支付</button>'
+          : '';
         return '<div class="order-card">' +
           '<div class="order-head">' +
             '<span>订单号 <strong>' + esc(head.order_id) + '</strong></span>' +
@@ -1238,10 +1241,35 @@
             '<span class="' + payStatusClass(head.pay_status) + '">' + esc(payStatusText(head.pay_status)) + '</span>' +
           '</div>' +
           rows +
-          '<div class="order-foot"><span>共 ' + qty + ' 件商品</span><span>实付/应付 <strong>' + money(amount) + '</strong></span></div>' +
+          '<div class="order-foot"><span>共 ' + qty + ' 件商品</span><span>实付/应付 <strong>' + money(amount) + '</strong></span>' + repayBtn + '</div>' +
         '</div>';
       }).join('');
       view.innerHTML = html;
+
+      // 待支付订单：继续支付（重新向后端申请支付宝表单）
+      qs('[data-repay]', view).forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var oid = btn.getAttribute('data-repay');
+          var oldText = btn.textContent;
+          btn.disabled = true;
+          btn.textContent = '生成支付表单…';
+          api('/order/pay', { order_id: oid }).then(function (r) {
+            var data = r.data || {};
+            btn.disabled = false;
+            btn.textContent = oldText;
+            if (data.pay_form) {
+              submitPayForm(data.pay_form);
+            } else {
+              toast('后端未返回支付表单', 'err');
+            }
+          }).catch(function (err) {
+            toast(err.message || '继续支付失败', 'err');
+            btn.disabled = false;
+            btn.textContent = oldText;
+            if (/已支付|已取消|超过支付时限/.test(err.message || '')) route();
+          });
+        });
+      });
     });
   }
 

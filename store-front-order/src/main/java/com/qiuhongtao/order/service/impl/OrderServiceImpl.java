@@ -424,6 +424,48 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
     }
 
     /**
+     * 待支付订单重新生成支付表单：
+     * 1) 只能操作自己的订单；2) 已支付/已取消给出明确提示；3) 超过支付时限则拒绝（由定时任务关单释放库存）；
+     * 4) 未超时的 PENDING 订单重新向支付宝申请表单，不重复扣库存、不新建订单。
+     */
+    @Override
+    public R repay(Long orderId, Integer userId) {
+        if (orderId == null || userId == null) {
+            return R.NO_LOGIN();
+        }
+        OrderPayment payment = orderPaymentMapper.selectOne(new QueryWrapper<OrderPayment>()
+                .eq("order_id", orderId)
+                .eq("user_id", userId));
+        if (payment == null) {
+            return R.fail("订单不存在");
+        }
+        if (OrderPayment.STATUS_PAID.equals(payment.getStatus())) {
+            return R.fail("该订单已支付，无需重复支付");
+        }
+        if (!OrderPayment.STATUS_PENDING.equals(payment.getStatus())) {
+            return R.fail("该订单已取消，请重新下单");
+        }
+        int minutes = timeoutMinutes > 0 ? timeoutMinutes : 15;
+        if (payment.getCreatedAt() != null
+                && System.currentTimeMillis() - payment.getCreatedAt().getTime() > minutes * 60_000L) {
+            return R.fail("订单已超过支付时限，请重新下单");
+        }
+        String payForm;
+        try {
+            payForm = createAlipayPagePayForm(orderId, payment.getTotalAmount());
+        } catch (Exception e) {
+            log.error("重新生成支付宝支付表单失败 orderId={}", orderId, e);
+            return R.fail("支付表单生成失败，请稍后重试");
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("order_id", orderId);
+        data.put("total_amount", payment.getTotalAmount());
+        data.put("pay_status", payment.getStatus());
+        data.put("pay_form", payForm);
+        return R.ok("支付表单已生成", data);
+    }
+
+    /**
      * 处理支付宝异步通知：验签 → 核对 app_id/seller_id/订单金额 → 幂等状态迁移 PENDING -> PAID
      */
     @Override

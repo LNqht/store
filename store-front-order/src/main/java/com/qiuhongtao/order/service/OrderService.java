@@ -26,6 +26,15 @@ public interface OrderService extends IService<Order> {
     Object list(OrderParam orderParam);
 
     /**
+     * 待支付订单重新生成支付宝支付表单（供订单页“继续支付”使用）
+     * 仅允许订单所属用户操作，且订单必须仍为 PENDING 且在支付时限内。
+     * @param orderId 订单号
+     * @param userId 当前登录用户 id（从 JWT 解析）
+     * @return R.code=001 时 data={order_id,total_amount,pay_status,pay_form}
+     */
+    R repay(Long orderId, Integer userId);
+
+    /**
      * 检查订单是否包含要删除的商品
      * @param productId
      * @return

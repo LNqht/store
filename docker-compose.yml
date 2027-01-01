@@ -292,6 +292,28 @@ services:
       nacos:
         condition: service_started
 
+  ai:
+    # AI 导购 + 售后 FAQ 助手（FastAPI，只读 Agent + RAG；未配置 AI_LLM_API_KEY 时自动用规则检索模式）
+    build: ./store-ai-service
+    image: store-ai-service:1.0.0
+    container_name: store-ai
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      GATEWAY_URL: http://gateway:3000
+      AI_LLM_API_KEY: ${AI_LLM_API_KEY:-}
+      AI_LLM_BASE_URL: ${AI_LLM_BASE_URL:-https://api.deepseek.com}
+      AI_LLM_MODEL: ${AI_LLM_MODEL:-deepseek-chat}
+      AI_LLM_TIMEOUT: ${AI_LLM_TIMEOUT:-30}
+      AI_RATE_LIMIT_PER_MIN: ${AI_RATE_LIMIT_PER_MIN:-120}
+    ports:
+      - "127.0.0.1:8090:8000"
+    depends_on:
+      gateway:
+        condition: service_started
+    networks:
+      - store-net
+
   web:
     # 消费者前端：Nginx 托管静态页面，并把 /user /product /cart ... 同源反代到网关（无 CORS）
     # 入口：http://<VM_IP>:8080/#/

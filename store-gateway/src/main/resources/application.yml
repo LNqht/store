@@ -44,3 +44,9 @@ spring:
           uri: lb://admin-service
           predicates:
             - Path=/admin/**
+        - id: ai-service  # AI 导购/客服（独立 Python 服务，不经 Nacos，按容器名直连）
+          uri: http://ai:8000
+          predicates:
+            - Path=/ai/**
+          filters:
+            - StripPrefix=1

@@ -281,7 +281,7 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         return R.fail("该请求对应的订单已取消，请使用新的 request_id 重新下单", data);
     }
 
-    private String createAlipayPagePayForm(long orderId, BigDecimal totalAmount) throws Exception {
+    protected String createAlipayPagePayForm(long orderId, BigDecimal totalAmount) throws Exception {
         AlipayTradePagePayRequest request = new AlipayTradePagePayRequest();
         String returnUrl = config.getProperty("alipay.return-url");
         String notifyUrl = config.getProperty("alipay.notify-url");

@@ -71,7 +71,19 @@
             <version>4.39.60.ALL</version>
         </dependency>
 
-
+        <!-- 单元测试（离线环境已有版本，显式指定以复用本地仓库） -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter-api</artifactId>
+            <version>5.6.3</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter-engine</artifactId>
+            <version>5.6.3</version>
+            <scope>test</scope>
+        </dependency>
 
     </dependencies>
     <build>

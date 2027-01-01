@@ -22,6 +22,27 @@
       <span id="footer-note" class="muted">接口经同源 Nginx 代理至网关</span>
     </div>
   </footer>
+  <button id="ai-fab" class="ai-fab" type="button" aria-label="打开 AI 导购助手">AI 导购</button>
+  <section id="ai-panel" class="ai-panel" aria-hidden="true" aria-label="AI 导购与客服助手">
+    <header class="ai-head">
+      <div>
+        <strong>AI 导购 · 客服助手</strong>
+        <small id="ai-subtitle">商品推荐 / 商城政策 / 订单查询</small>
+      </div>
+      <button id="ai-close" type="button" aria-label="关闭 AI 助手">×</button>
+    </header>
+    <div id="ai-messages" class="ai-messages" aria-live="polite"></div>
+    <div id="ai-quick" class="ai-quick">
+      <button type="button" data-q="推荐几款手机">推荐手机</button>
+      <button type="button" data-q="退货政策是什么？">退货政策</button>
+      <button type="button" data-q="多久发货？">多久发货</button>
+      <button type="button" data-q="我的订单">我的订单</button>
+    </div>
+    <form id="ai-form" class="ai-form">
+      <input id="ai-input" type="text" maxlength="500" placeholder="问商品、政策，或登录后问「我的订单」…" autocomplete="off" />
+      <button type="submit" id="ai-send">发送</button>
+    </form>
+  </section>
   <div id="toasts" class="toasts" aria-live="assertive"></div>
   <script src="/assets/app.js" defer></script>
 </body>

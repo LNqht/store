@@ -29,6 +29,7 @@
 | store-admin | admin-service | 3011 | 后台管理（`/admin`，session 登录） |
 | store-common-feign | - | - | 共享实体/参数/Feign 客户端、安全组件、缓存与 MQ 配置 |
 | store-front-web | web (Nginx) | 8080(容器80) | 消费者前端（原生 JS 单页应用，无构建；Nginx 同源反代到网关 3000） |
+| store-ai-service | ai (FastAPI) | 8000（宿主仅 127.0.0.1:8090） | AI 导购/客服助手：RAG + 只读工具调用 + 评测集 + 限流降级（无 Key 时规则检索模式） |
 
 > 消费者前端已补齐：`store-front-web/`（原生 HTML/CSS/JS + Nginx，随 Compose 以 `web` 服务启动，入口 `http://<VM_IP>:8080/#/`），说明见 [docs/消费者前端说明.md](docs/消费者前端说明.md)；登录/下单等接口契约变化见 [docs/安全加固说明.md](docs/安全加固说明.md) 第 3 节。
 
@@ -117,8 +118,12 @@ docs/
   新手上线操作手册.md       从只有代码到跑起来的按序命令手册（架构图、功能对照、验收、排错）
   电脑重启后恢复电商手册.md   Windows 重启后逐步恢复 VM/容器/cpolar/回调的 checklist
   消费者前端说明.md         消费者端页面/路由、接口契约适配、Nginx 代理与验收清单
-docker-compose.yml          一键编排：5 个中间件 + 11 个微服务 + 网关 + 消费者前端(web)
+  AI应用说明.md             AI 导购/客服助手：架构、只读工具、RAG、68 条评测集、启用大模型步骤
+docker-compose.yml          一键编排：5 个中间件 + 11 个微服务 + 网关 + 消费者前端(web) + AI 服务(ai)
 store-front-web/            消费者前端（index.html / assets/app.js / assets/app.css / nginx.conf）
+store-ai-service/           AI 导购/客服助手（app.py / knowledge / eval）
+.github/workflows/ci.yml    GitHub Actions：push 自动 mvn test
+scripts/                    init-db / load-env / vm-start / after-reboot（重启后一键恢复）
 deploy/es/Dockerfile        Elasticsearch 7.12.1 + IK 分词插件镜像
 sql/
   hardening.sql            order_payment 建表、密码列扩宽、建议索引
@@ -138,6 +143,8 @@ scripts/
 - 2026-12-30：`mvn -o -B test` 全模块构建成功；common 模块 16 个测试全部通过（JWT、鉴权拦截器、Feign 凭据透传、BCrypt/历史 MD5 兼容，以及 1 个启动真实 Spring Boot 上下文+HTTP 请求的冒烟测试）；
 - 2026-12-31：在本机 MySQL 8.0.41 上实际导入 `sql/init_full.sql` 成功——8 个库、11 张表全部建立，`verify_seed.sql` 的 11 项行数全部符合预期；`store_app` 账号连接与查询验证通过；
 - 2026-12-31：`mvn -o -B -DskipTests package` 成功生成 11 个可执行 Spring Boot jar（均已 `repackage`）；Docker Compose 部署文件已提供（未在本机 Docker 运行验证，本机未安装 Docker；请按 Docker 部署指南在 Linux VM 上执行）；
+- 2027-01-01：`mvn -o -B test` 全模块通过 22 个测试（common 17：JWT/鉴权/BCrypt/MD5 前导零兼容/Feign 透传/启动冒烟；order 5：继续支付 5 条路径单测）；新增 GitHub Actions CI；
+- 2027-01-01：新增 AI 导购/客服助手 `store-ai-service`（FastAPI + RAG + 只读工具 + 规则降级），VM 上 Docker 构建运行并通过 68/68 条黄金评测（规则模式，平均 4ms）；已接入网关 `/ai/**` 与前端悬浮窗；
 - 2027-01-01：修复依赖冲突——根 `pom.xml` 显式锁定 MyBatis 3.5.10（`mybatis-plus 3.5.2` 需要，原先被 `mybatis-spring-boot-starter 2.1.1` 传递的 3.5.3 覆盖，导致 `store-front-product` 在 VM 上启动报 `NoSuchMethodError: org.apache.ibatis.annotations.Update.databaseId()` 反复重启）；已重新 `mvn -o -B -DskipTests package` 成功；
 - 2027-01-01：新增消费者前端 `store-front-web/` 与 Compose `web` 服务（8080）；`node --check store-front-web/assets/app.js` 语法检查通过；接口字段逐一对照后端控制器实现；Nginx 托管与反代未在本机实际运行（无 Docker），待 VM 上验收；
 - 端到端运行尚未在真实中间件/支付宝沙箱环境中验证，请按文档完成冒烟测试。

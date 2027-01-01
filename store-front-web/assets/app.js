@@ -1334,9 +1334,142 @@
     });
   }
 
+
+  /* ------------------------------------------------------------------ AI 导购/客服悬浮窗 */
+  function initAiWidget() {
+    var fab = document.getElementById('ai-fab');
+    var panel = document.getElementById('ai-panel');
+    if (!fab || !panel) return;
+    var messages = document.getElementById('ai-messages');
+    var form = document.getElementById('ai-form');
+    var input = document.getElementById('ai-input');
+    var sendBtn = document.getElementById('ai-send');
+    var closeBtn = document.getElementById('ai-close');
+    var greeted = false;
+    var busy = false;
+
+    function currentSession() {
+      var id = sessionStorage.getItem('store_ai_session');
+      if (!id) {
+        id = 's-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+        sessionStorage.setItem('store_ai_session', id);
+      }
+      return id;
+    }
+    function scrollBottom() { messages.scrollTop = messages.scrollHeight; }
+    function appendUser(text) {
+      var div = document.createElement('div');
+      div.className = 'ai-msg user';
+      div.textContent = text;
+      messages.appendChild(div);
+      scrollBottom();
+    }
+    function appendBot(text, meta) {
+      meta = meta || {};
+      var div = document.createElement('div');
+      div.className = 'ai-msg bot';
+      var body = document.createElement('div');
+      // 先整体转义，再把 #/product/<id> 变成可点击的站内链接
+      body.innerHTML = esc(text).replace(/#\/product\/(\d+)/g, '<a href="#/product/$1">查看商品 #$1</a>');
+      div.appendChild(body);
+      var hasMeta = !!meta.mode || (meta.tool_calls && meta.tool_calls.length) || (meta.citations && meta.citations.length);
+      if (hasMeta) {
+        var m = document.createElement('div');
+        m.className = 'ai-msg-meta';
+        var bits = [];
+        if (meta.mode) bits.push(meta.mode === 'llm' ? '大模型模式' : '规则检索模式');
+        if (meta.tool_calls && meta.tool_calls.length) {
+          bits.push('工具: ' + meta.tool_calls.map(function (t) { return t.name; }).join(' → '));
+        }
+        if (meta.latency_ms != null) bits.push(meta.latency_ms + ' ms');
+        m.textContent = bits.join(' · ');
+        div.appendChild(m);
+        if (meta.citations && meta.citations.length) {
+          var c = document.createElement('div');
+          c.className = 'ai-msg-cites';
+          c.textContent = '参考: ' + meta.citations.map(function (x) { return x.title + '（' + x.source + '）'; }).join('；');
+          div.appendChild(c);
+        }
+      }
+      messages.appendChild(div);
+      scrollBottom();
+      return div;
+    }
+    function openPanel() {
+      panel.classList.add('open');
+      panel.setAttribute('aria-hidden', 'false');
+      fab.style.display = 'none';
+      if (!greeted) {
+        greeted = true;
+        appendBot('你好，我是云集市 AI 助手，可以帮你推荐商品、查询商城政策（配送 / 退换货 / 发票 / 保修等），登录后还能查询你自己的订单。试试下面的快捷问题吧。', {});
+      }
+      setTimeout(function () { input.focus(); }, 50);
+    }
+    function closePanel() {
+      panel.classList.remove('open');
+      panel.setAttribute('aria-hidden', 'true');
+      fab.style.display = '';
+    }
+    function sendMessage(text) {
+      text = (text || '').trim();
+      if (!text || busy) return;
+      busy = true;
+      input.value = '';
+      sendBtn.disabled = true;
+      appendUser(text);
+      var typing = document.createElement('div');
+      typing.className = 'ai-msg bot ai-typing';
+      typing.textContent = '正在思考…';
+      messages.appendChild(typing);
+      scrollBottom();
+      var headers = { 'Content-Type': 'application/json' };
+      if (state.token) headers['Authorization'] = 'Bearer ' + state.token;
+      fetch(API_BASE + '/ai/chat', {
+        method: 'POST',
+        headers: headers,
+        body: JSON.stringify({ message: text, session_id: currentSession() })
+      }).then(function (res) {
+        return res.text().then(function (t) {
+          var data = null;
+          try { data = t ? JSON.parse(t) : null; } catch (e) { /* ignore */ }
+          return { ok: res.ok, status: res.status, data: data };
+        });
+      }).then(function (r) {
+        if (typing.parentNode) typing.parentNode.removeChild(typing);
+        if (!r.ok) {
+          var detail = r.data && (r.data.detail || r.data.msg);
+          if (detail && typeof detail !== 'string') detail = JSON.stringify(detail);
+          appendBot('AI 助手暂时不可用：' + (detail || ('HTTP ' + r.status)) + '，请稍后再试。', {});
+          return;
+        }
+        var d = r.data || {};
+        if (d.session_id) sessionStorage.setItem('store_ai_session', d.session_id);
+        appendBot(d.answer || '（无回答）', d);
+      }).catch(function (err) {
+        if (typing.parentNode) typing.parentNode.removeChild(typing);
+        appendBot('网络异常，无法连接 AI 助手：' + (err && err.message ? err.message : '未知错误'), {});
+      }).then(function () {
+        busy = false;
+        sendBtn.disabled = false;
+        input.focus();
+      });
+    }
+
+    fab.addEventListener('click', openPanel);
+    closeBtn.addEventListener('click', closePanel);
+    form.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      sendMessage(input.value);
+    });
+    qs('#ai-quick button', panel).forEach(function (b) {
+      b.addEventListener('click', function () { sendMessage(b.getAttribute('data-q')); });
+    });
+  }
+
   /* ------------------------------------------------------------------ 启动 */
   function init() {
     renderHeader();
+    initAiWidget();
     window.addEventListener('hashchange', route);
     route();
     refreshCartCount();

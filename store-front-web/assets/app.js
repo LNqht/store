@@ -1233,7 +1233,8 @@
           '</div>';
         }).join('');
         var repayBtn = head.pay_status === 'PENDING'
-          ? '<button class="btn btn-primary btn-sm" type="button" data-repay="' + esc(head.order_id) + '">继续支付</button>'
+          ? '<button class="btn btn-primary btn-sm" type="button" data-repay="' + esc(head.order_id) + '">继续支付</button>' +
+            '<button class="btn btn-sm btn-danger" type="button" data-cancel-order="' + esc(head.order_id) + '">取消订单</button>'
           : '';
         return '<div class="order-card">' +
           '<div class="order-head">' +
@@ -1246,6 +1247,26 @@
         '</div>';
       }).join('');
       view.innerHTML = html;
+
+      // 待支付订单：取消订单（状态 PENDING -> CANCELLED 并回补库存）
+      qs('[data-cancel-order]', view).forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var oid = btn.getAttribute('data-cancel-order');
+          if (!window.confirm('确定取消这笔订单吗？取消后预扣的库存会释放，需要重新下单。')) return;
+          var oldText = btn.textContent;
+          btn.disabled = true;
+          btn.textContent = '取消中…';
+          api('/order/cancel', { order_id: oid }).then(function (res) {
+            toast(res.msg || '订单已取消', 'ok');
+            route();
+          }).catch(function (err) {
+            toast(err.message || '取消订单失败', 'err');
+            btn.disabled = false;
+            btn.textContent = oldText;
+            if (/已支付|不存在/.test(err.message || '')) route();
+          });
+        });
+      });
 
       // 待支付订单：继续支付（重新向后端申请支付宝表单）
       qs('[data-repay]', view).forEach(function (btn) {

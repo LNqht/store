@@ -327,7 +327,7 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         }
     }
 
-    private int cancelPending(long orderId) {
+    protected int cancelPending(long orderId) {
         UpdateWrapper<OrderPayment> wrapper = new UpdateWrapper<>();
         wrapper.eq("order_id", orderId)
                 .eq("status", OrderPayment.STATUS_PENDING)
@@ -355,7 +355,7 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
      * 释放已取消订单的库存。
      * 用 stock_released 做占位（0->2 抢占、成功 2->1、失败 2->0），避免多实例/定时任务并发重复回补。
      */
-    private void releaseStockForCancelled(OrderPayment payment) {
+    protected void releaseStockForCancelled(OrderPayment payment) {
         if (payment.getStockReleased() != null && payment.getStockReleased() == 1) {
             return;
         }
@@ -463,6 +463,55 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         data.put("pay_status", payment.getStatus());
         data.put("pay_form", payForm);
         return R.ok("支付表单已生成", data);
+    }
+
+    /**
+     * 用户主动取消待支付订单：
+     * 1) 只能取消自己的订单；2) 已支付拒绝（需走人工退款）；3) 已取消按幂等成功返回；
+     * 4) 用 status=PENDING 条件更新抢占 PENDING -> CANCELLED（与支付回调/超时任务并发安全）；
+     * 5) 抢占成功后调用 product-service releaseStock 回补库存，失败由 stock_released 机制留待定时任务补偿。
+     */
+    @Override
+    public R cancel(Long orderId, Integer userId) {
+        if (orderId == null || userId == null) {
+            return R.NO_LOGIN();
+        }
+        OrderPayment payment = orderPaymentMapper.selectOne(new QueryWrapper<OrderPayment>()
+                .eq("order_id", orderId)
+                .eq("user_id", userId));
+        if (payment == null) {
+            return R.fail("订单不存在");
+        }
+        if (OrderPayment.STATUS_CANCELLED.equals(payment.getStatus())) {
+            return R.ok("订单已取消");
+        }
+        if (OrderPayment.STATUS_PAID.equals(payment.getStatus())) {
+            return R.fail("订单已支付，暂不支持自助取消，请联系客服处理");
+        }
+        if (!OrderPayment.STATUS_PENDING.equals(payment.getStatus())) {
+            return R.fail("当前订单状态不可取消");
+        }
+        int updated = cancelPending(orderId);
+        if (updated <= 0) {
+            // 并发：支付回调或超时任务已先行改变状态，重新查询后给出准确结果
+            OrderPayment latest = orderPaymentMapper.selectOne(new QueryWrapper<OrderPayment>().eq("order_id", orderId));
+            if (latest != null && OrderPayment.STATUS_CANCELLED.equals(latest.getStatus())) {
+                return R.ok("订单已取消");
+            }
+            if (latest != null && OrderPayment.STATUS_PAID.equals(latest.getStatus())) {
+                return R.fail("订单已支付，暂不支持自助取消，请联系客服处理");
+            }
+            return R.fail("取消失败，请稍后重试");
+        }
+        payment.setStatus(OrderPayment.STATUS_CANCELLED);
+        payment.setClosedAt(new Date());
+        try {
+            releaseStockForCancelled(payment);
+        } catch (Exception e) {
+            log.error("用户取消订单后回补库存异常，等待定时任务补偿 orderId={}", orderId, e);
+        }
+        log.info("用户主动取消订单成功 orderId={} userId={}", orderId, userId);
+        return R.ok("订单已取消");
     }
 
     /**

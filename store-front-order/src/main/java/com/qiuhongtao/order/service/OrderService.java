@@ -35,6 +35,15 @@ public interface OrderService extends IService<Order> {
     R repay(Long orderId, Integer userId);
 
     /**
+     * 用户主动取消待支付订单（仅本人、仅 PENDING）：
+     * 状态 PENDING -> CANCELLED（条件更新防并发），并回补预扣库存（releaseStock 失败由定时任务补偿重试）。
+     * @param orderId 订单号
+     * @param userId 当前登录用户 id（从 JWT 解析）
+     * @return R.code=001 表示已取消（含幂等：已取消再次调用也返回成功）
+     */
+    R cancel(Long orderId, Integer userId);
+
+    /**
      * 检查订单是否包含要删除的商品
      * @param productId
      * @return

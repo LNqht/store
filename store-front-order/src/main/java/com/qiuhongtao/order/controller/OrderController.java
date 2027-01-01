@@ -73,6 +73,28 @@ public class OrderController {
     }
 
     /**
+     * 用户取消待支付订单（仅本人、仅 PENDING；释放预扣库存）
+     */
+    @PostMapping("/cancel")
+    public Object cancel(@RequestBody Map<String, Object> body) {
+        Integer userId = AuthContext.userId();
+        if (userId == null) {
+            return R.NO_LOGIN();
+        }
+        Object raw = body == null ? null : body.get("order_id");
+        if (raw == null || String.valueOf(raw).trim().isEmpty()) {
+            return R.fail("订单号不能为空");
+        }
+        long orderId;
+        try {
+            orderId = Long.parseLong(String.valueOf(raw).trim());
+        } catch (NumberFormatException e) {
+            return R.fail("订单号格式不正确");
+        }
+        return orderService.cancel(orderId, userId);
+    }
+
+    /**
      * 管理端：检查订单是否包含某商品（ADMIN）
      */
     @PostMapping("/check")

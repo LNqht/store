@@ -119,6 +119,7 @@ docs/
   电脑重启后恢复电商手册.md   Windows 重启后逐步恢复 VM/容器/cpolar/回调的 checklist
   消费者前端说明.md         消费者端页面/路由、接口契约适配、Nginx 代理与验收清单
   AI应用说明.md             AI 导购/客服助手：架构、只读工具、RAG、68 条评测集、启用大模型步骤
+  可观测性说明.md           Actuator /actuator/health + 网关到微服务全链路 X-Request-Id traceId 日志
 docker-compose.yml          一键编排：5 个中间件 + 11 个微服务 + 网关 + 消费者前端(web) + AI 服务(ai)
 store-front-web/            消费者前端（index.html / assets/app.js / assets/app.css / nginx.conf）
 store-ai-service/           AI 导购/客服助手（app.py / knowledge / eval）
@@ -143,6 +144,7 @@ scripts/
 - 2026-12-30：`mvn -o -B test` 全模块构建成功；common 模块 16 个测试全部通过（JWT、鉴权拦截器、Feign 凭据透传、BCrypt/历史 MD5 兼容，以及 1 个启动真实 Spring Boot 上下文+HTTP 请求的冒烟测试）；
 - 2026-12-31：在本机 MySQL 8.0.41 上实际导入 `sql/init_full.sql` 成功——8 个库、11 张表全部建立，`verify_seed.sql` 的 11 项行数全部符合预期；`store_app` 账号连接与查询验证通过；
 - 2026-12-31：`mvn -o -B -DskipTests package` 成功生成 11 个可执行 Spring Boot jar（均已 `repackage`）；Docker Compose 部署文件已提供（未在本机 Docker 运行验证，本机未安装 Docker；请按 Docker 部署指南在 Linux VM 上执行）；
+- 2027-01-01：可观测性上线——所有业务服务与网关接入 Actuator `/actuator/health`（网关与 product/order 实测 UP），网关 `TraceIdGlobalFilter` + 服务 `TraceIdFilter` 实现 `X-Request-Id` 全链路透传与日志 `[traceId]` 输出（`demo-trace-888` 实测网关/product 日志同 id 命中）；
 - 2027-01-01：`mvn -o -B test` 全模块通过 22 个测试（common 17：JWT/鉴权/BCrypt/MD5 前导零兼容/Feign 透传/启动冒烟；order 5：继续支付 5 条路径单测）；新增 GitHub Actions CI；
 - 2027-01-01：新增 AI 导购/客服助手 `store-ai-service`（FastAPI + RAG + 只读工具 + 规则降级），VM 上 Docker 构建运行并通过 68/68 条黄金评测（规则模式，平均 4ms）；配置 DeepSeek `deepseek-chat` 后 LLM 模式实测 67/68 = 98.5%（平均 1143ms）；已接入网关 `/ai/**` 与前端悬浮窗；
 - 2027-01-01：修复依赖冲突——根 `pom.xml` 显式锁定 MyBatis 3.5.10（`mybatis-plus 3.5.2` 需要，原先被 `mybatis-spring-boot-starter 2.1.1` 传递的 3.5.3 覆盖，导致 `store-front-product` 在 VM 上启动报 `NoSuchMethodError: org.apache.ibatis.annotations.Update.databaseId()` 反复重启）；已重新 `mvn -o -B -DskipTests package` 成功；

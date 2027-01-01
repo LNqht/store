@@ -33,6 +33,7 @@ public class AuthInterceptor implements HandlerInterceptor {
             "/category", "/category/names", "/category/*",
             "/search/product",
             "/order/alipay/notify",
+            "/actuator/health", "/actuator/info",
             "/error"
     );
 

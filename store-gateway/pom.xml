@@ -18,6 +18,12 @@
             <groupId>org.springframework.cloud</groupId>
             <artifactId>spring-cloud-starter-gateway</artifactId>
         </dependency>
+
+        <!-- 可观测性：网关自身 /actuator/health -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
 <!--         nacos 注册中心客户端依赖包-->
         <dependency>
             <groupId>com.alibaba.cloud</groupId>

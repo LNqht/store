@@ -50,6 +50,12 @@
             <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
 
+        <!-- 可观测性：/actuator/health 健康检查 + 基础指标（版本由 Spring Boot 父 POM 管理） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
         <!-- 密码哈希（BCrypt），版本由 spring-boot-dependencies 管理 -->
         <dependency>
             <groupId>org.springframework.security</groupId>

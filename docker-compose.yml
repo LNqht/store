@@ -36,6 +36,9 @@ x-app-env: &app-env
   JWT_EXPIRE_HOURS: ${JWT_EXPIRE_HOURS:-24}
   INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN is required - copy .env.example to .env and set it}
   ORDER_TIMEOUT_MINUTES: ${ORDER_TIMEOUT_MINUTES:-15}
+  # 可观测性：每行日志带 [traceId]（由 TraceIdFilter / 网关 TraceIdGlobalFilter 写入），便于全链路追踪
+  LOGGING_PATTERN_CONSOLE: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] [%X{traceId:-}] %logger{36} - %msg%n"
+  MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: "health,info"
 
 x-core-depends: &core-depends
   mysql:

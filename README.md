@@ -120,6 +120,8 @@ docs/
   消费者前端说明.md         消费者端页面/路由、接口契约适配、Nginx 代理与验收清单
   AI应用说明.md             AI 导购/客服助手：架构、只读工具、RAG、68 条评测集、启用大模型步骤
   可观测性说明.md           Actuator /actuator/health + 网关到微服务全链路 X-Request-Id traceId 日志
+  压测报告.md               读接口 50 并发 / 搜索 30 并发 / 60 并发抢 20 件库存防超卖实测数据
+  售后与评价说明.md         商品评价（购买资格校验）、售后/退款申请与后台审核、订单详情页
 docker-compose.yml          一键编排：5 个中间件 + 11 个微服务 + 网关 + 消费者前端(web) + AI 服务(ai)
 store-front-web/            消费者前端（index.html / assets/app.js / assets/app.css / nginx.conf）
 store-ai-service/           AI 导购/客服助手（app.py / knowledge / eval）
@@ -144,6 +146,8 @@ scripts/
 - 2026-12-30：`mvn -o -B test` 全模块构建成功；common 模块 16 个测试全部通过（JWT、鉴权拦截器、Feign 凭据透传、BCrypt/历史 MD5 兼容，以及 1 个启动真实 Spring Boot 上下文+HTTP 请求的冒烟测试）；
 - 2026-12-31：在本机 MySQL 8.0.41 上实际导入 `sql/init_full.sql` 成功——8 个库、11 张表全部建立，`verify_seed.sql` 的 11 项行数全部符合预期；`store_app` 账号连接与查询验证通过；
 - 2026-12-31：`mvn -o -B -DskipTests package` 成功生成 11 个可执行 Spring Boot jar（均已 `repackage`）；Docker Compose 部署文件已提供（未在本机 Docker 运行验证，本机未安装 Docker；请按 Docker 部署指南在 Linux VM 上执行）；
+- 2027-01-01：P2 功能上线——商品评价（`/product/review/list` 公开、`/product/review/add` 需已购买并支付，经 Feign 调 `/order/review/eligible` 校验资格，`UNIQUE(product_id,user_id)` 防重复；详情页评价区）、售后/退款申请（`/order/refund/apply`、`/order/refund/list`，状态机 APPLIED→APPROVED/REJECTED，被拒可重提；后台订单页新增售后表格与通过/拒绝审核，通过仅代表同意退款、资金人工退还）、订单详情页 `#/order/:id`；新增 `sql/fix_p2_features.sql`；新增 `OrderRefundTest` 7 条，订单模块测试 17 条、全量 34 条；
+- 2027-01-01：压测（`scripts/loadtest.py`，Windows 客户端经网关访问 VM）：只读混合 50 并发 314.1 RPS / P99 419.7ms / 0 错误；搜索 30 并发 484.3 RPS / P99 189ms；抢购 60 并发抢 20 件库存 → 20 成功 40 库存不足、库存 0 不为负、取消后库存精确回补，0 超卖；详见 `docs/压测报告.md`；
 - 2027-01-01：新增用户主动取消订单 `POST /order/cancel`（条件更新 PENDING→CANCELLED + 复用 `releaseStock` 回补库存 + 幂等/已支付拒绝），前端「我的订单」增加「取消订单」；实测：下单后库存 399→398→取消后 399、二次取消幂等成功、已支付种子订单被拒、无 token 401；订单单测增至 10 个（全量 27 个）；
 - 2027-01-01：AI 助手升级为 SSE 流式输出（`POST /ai/chat/stream`；Nginx `/ai/` 关闭代理缓冲；前端悬浮窗逐字渲染，实测单次 178 个 delta + 工具事件）；评测接入 GitHub Actions：`ai-eval` job 用 `eval/mock_gateway.py` 模拟网关跑 68 条黄金评测（68/68 通过）+ SSE 冒烟测试；
 - 2027-01-01：可观测性上线——所有业务服务与网关接入 Actuator `/actuator/health`（网关与 product/order 实测 UP），网关 `TraceIdGlobalFilter` + 服务 `TraceIdFilter` 实现 `X-Request-Id` 全链路透传与日志 `[traceId]` 输出（`demo-trace-888` 实测网关/product 日志同 id 命中）；

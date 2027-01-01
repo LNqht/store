@@ -26,15 +26,27 @@
 
     </script>
 
+    <h2 style="margin:26px 0 12px;font-size:16px;font-weight:600;">售后 / 退款申请</h2>
+    <table id="refundTableId" lay-filter="refundTableFilter"></table>
+    <script type="text/html" id="refundBar">
+      {{# if(d.status === 'APPLIED'){ }}
+      <button class="layui-btn layui-btn-xs" lay-event="approve">通过</button>
+      <button class="layui-btn layui-btn-xs layui-btn-danger" lay-event="reject">拒绝</button>
+      {{# } else { }}
+      <span class="layui-btn layui-btn-xs layui-btn-disabled">已处理</span>
+      {{# } }}
+    </script>
+
   </div>
 </div>
 <script th:src="@{/lib/layui-v2.6.3/layui.js}" charset="utf-8"></script>
 <script th:inline="none">
   // var cpxPath=[[${"/"}]]
 
-  layui.use(['form', 'table'], function () {
+  layui.use(['form', 'table', 'layer'], function () {
     var $ = layui.jquery,
             form = layui.form,
+            layer = layui.layer,
             table = layui.table;
     table.render({
       elem: '#currentTableId',
@@ -82,6 +94,66 @@
     //监听表格复选框选择
     table.on('checkbox(currentTableFilter)', function (obj) {
       console.log(obj)
+    });
+
+    // ---------------- 售后 / 退款申请 ----------------
+    table.render({
+      elem: '#refundTableId',
+      url: '/admin/order/refund/list',
+      defaultToolbar: ['filter', 'exports', 'print'],
+      cols: [[
+        {field: 'refund_id', width: 90, title: '申请编号', sort: true},
+        {field: 'order_id', width: 170, title: '订单编号', sort: true},
+        {field: 'user_id', width: 90, title: '用户编号'},
+        {field: 'amount', width: 110, title: '退款金额', templet: function (d) { return d.amount + " 元"; }},
+        {field: 'reason', minWidth: 180, title: '申请原因'},
+        {field: 'status', width: 100, title: '状态', templet: function (d) {
+            if (d.status === 'APPLIED') return '<span style="color:#ff9800">处理中</span>';
+            if (d.status === 'APPROVED') return '<span style="color:#16b777">已同意</span>';
+            if (d.status === 'REJECTED') return '<span style="color:#e0440c">已拒绝</span>';
+            return d.status || '';
+          }},
+        {field: 'admin_remark', minWidth: 140, title: '审核备注'},
+        {field: 'created_at', width: 170, title: '申请时间'},
+        {field: 'audited_at', width: 170, title: '审核时间'},
+        {title: '操作', width: 140, toolbar: '#refundBar', fixed: 'right'}
+      ]],
+      limits: [10, 15, 20, 50],
+      limit: 10,
+      response: {
+        statusName: 'code',
+        statusCode: '001',
+        msgName: 'msg',
+        countName: 'total',
+        dataName: 'data'
+      },
+      request: {
+        pageName: 'currentPage',
+        limitName: 'pageSize'
+      },
+      page: true,
+      skin: 'line'
+    });
+
+    table.on('tool(refundTableFilter)', function (obj) {
+      if (obj.data.status !== 'APPLIED') return;
+      var approve = obj.event === 'approve';
+      var tip = approve ? '通过该退款申请？通过后请到支付宝商户后台人工完成退款。' : '拒绝该退款申请？';
+      var remark = window.prompt(tip + ' 可填写审核备注（选填）：', '');
+      if (remark === null) return;
+      $.post('/admin/order/refund/audit', {
+        refundId: obj.data.refund_id,
+        approve: approve,
+        remark: remark
+      }, function (res) {
+        if (res && res.code === '001') {
+          layer.msg(res.msg || '操作成功', {icon: 1, time: 1200}, function () {
+            table.reload('refundTableId');
+          });
+        } else {
+          layer.msg((res && res.msg) || '操作失败', {icon: 2});
+        }
+      }, 'json');
     });
 
   });

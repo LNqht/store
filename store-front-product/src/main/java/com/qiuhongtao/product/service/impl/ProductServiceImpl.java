@@ -10,9 +10,13 @@ import com.qiuhongtao.pojo.Picture;
 import com.qiuhongtao.pojo.Product;
 import com.qiuhongtao.product.mapper.PictureMapper;
 import com.qiuhongtao.product.mapper.ProductMapper;
+import com.qiuhongtao.product.mapper.ProductReviewMapper;
+import com.qiuhongtao.product.pojo.ProductReview;
 import com.qiuhongtao.product.param.ProductParamInteger;
 import com.qiuhongtao.product.service.ProductService;
 import com.qiuhongtao.utils.R;
+import com.store.security.AuthContext;
+import org.springframework.dao.DuplicateKeyException;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -53,6 +57,9 @@ public class ProductServiceImpl extends ServiceImpl<ProductMapper,Product> imple
 
     @Autowired
     private OrderClient orderClient;
+
+    @Autowired
+    private ProductReviewMapper productReviewMapper;
 
     @Autowired
     private CartClient cartClient;
@@ -528,6 +535,99 @@ public class ProductServiceImpl extends ServiceImpl<ProductMapper,Product> imple
         return ok;
     }
 
+    // ------------------------------------------------------------------ 商品评价
+    @Override
+    public Object reviewList(Integer productId, int currentPage, int pageSize) {
+        if (productId == null) {
+            return R.fail("商品ID不能为空");
+        }
+        int page = Math.max(currentPage, 1);
+        int size = Math.min(Math.max(pageSize, 1), 50);
+        Page<ProductReview> p = new Page<>(page, size);
+        IPage<ProductReview> result = productReviewMapper.selectPage(p, new QueryWrapper<ProductReview>()
+                .eq("product_id", productId)
+                .orderByDesc("created_at").orderByDesc("review_id"));
+        Long total = result.getTotal();
+        Double avg = productReviewMapper.avgRating(productId);
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("list", result.getRecords());
+        data.put("total", total);
+        data.put("count", total);
+        data.put("avg_rating", avg == null ? 0.0 : Math.round(avg * 10) / 10.0);
+        data.put("current_page", page);
+        data.put("page_size", size);
+        return R.ok("查询成功", data, total);
+    }
 
+    @Override
+    public Object reviewAdd(Integer productId, Integer rating, String content) {
+        Integer userId = AuthContext.userId();
+        if (userId == null) {
+            return R.NO_LOGIN();
+        }
+        if (productId == null) {
+            return R.fail("商品ID不能为空");
+        }
+        if (rating == null || rating < 1 || rating > 5) {
+            return R.fail("评分需在 1~5 星之间");
+        }
+        String trimmed = content == null ? "" : content.trim();
+        if (trimmed.length() < 5) {
+            return R.fail("评价内容至少 5 个字");
+        }
+        if (trimmed.length() > 500) {
+            return R.fail("评价内容请控制在 500 字以内");
+        }
+        Product product = productMapper.selectById(productId);
+        if (product == null) {
+            return R.fail("商品不存在");
+        }
+        Long exists = productReviewMapper.selectCount(new QueryWrapper<ProductReview>()
+                .eq("product_id", productId).eq("user_id", userId));
+        if (exists != null && exists > 0) {
+            return R.fail("您已经评价过该商品");
+        }
+        Map<String, Object> query = new HashMap<>();
+        query.put("productID", productId);
+        boolean eligible = false;
+        Long paidOrderId = null;
+        try {
+            R check = orderClient.reviewEligible(query);
+            if (check != null && R.SUCCESS_CODE.equals(check.getCode()) && check.getData() instanceof Map) {
+                Map<?, ?> map = (Map<?, ?>) check.getData();
+                eligible = Boolean.TRUE.equals(map.get("eligible"));
+                Object oid = map.get("order_id");
+                if (oid instanceof Number) {
+                    paidOrderId = ((Number) oid).longValue();
+                } else if (oid != null) {
+                    try {
+                        paidOrderId = Long.parseLong(String.valueOf(oid));
+                    } catch (NumberFormatException ignore) {
+                        // 忽略无法解析的订单号，仅作展示关联
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.error("评价资格校验调用订单服务失败 productId={} userId={}", productId, userId, e);
+            return R.fail("暂时无法校验购买记录，请稍后再试");
+        }
+        if (!eligible) {
+            return R.fail("仅购买并支付成功的用户可以评价该商品");
+        }
+        ProductReview review = new ProductReview();
+        review.setProductId(productId);
+        review.setUserId(userId);
+        review.setUserName(AuthContext.username());
+        review.setOrderId(paidOrderId);
+        review.setRating(rating);
+        review.setContent(trimmed);
+        review.setCreatedAt(new Date());
+        try {
+            productReviewMapper.insert(review);
+        } catch (DuplicateKeyException e) {
+            return R.fail("您已经评价过该商品");
+        }
+        log.info("新增商品评价 productId={} userId={} rating={}", productId, userId, rating);
+        return R.ok("评价成功");
+    }
 }
-

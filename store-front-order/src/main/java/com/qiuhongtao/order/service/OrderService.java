@@ -44,6 +44,36 @@ public interface OrderService extends IService<Order> {
     R cancel(Long orderId, Integer userId);
 
     /**
+     * 用户提交售后/退款申请（仅本人、仅 PAID 订单；同一订单保留一条申请，被拒绝后可重新提交）
+     * @param orderId 订单号
+     * @param reason  申请原因（2~200 字）
+     * @param userId  当前登录用户 id（从 JWT 解析）
+     * @return R.code=001 表示申请已提交
+     */
+    R applyRefund(Long orderId, String reason, Integer userId);
+
+    /**
+     * 查询当前用户的售后/退款申请列表
+     */
+    R listRefunds(Integer userId);
+
+    /**
+     * 管理端：售后/退款申请分页（按提交时间倒序）
+     */
+    R adminRefundList(PageParam pageParam);
+
+    /**
+     * 管理端：审核售后/退款申请（仅 APPLIED 可审核；条件更新防重复审核）
+     */
+    R auditRefund(Long refundId, boolean approve, String remark);
+
+    /**
+     * 评价资格校验：当前用户是否存在“包含该商品且已支付”的订单
+     * @return R.ok(data={eligible:boolean, order_id:Long})
+     */
+    R reviewEligible(Integer productId, Integer userId);
+
+    /**
      * 检查订单是否包含要删除的商品
      * @param productId
      * @return

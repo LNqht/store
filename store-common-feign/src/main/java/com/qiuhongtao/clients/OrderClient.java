@@ -22,4 +22,22 @@ public interface OrderClient {
     @PostMapping("order/admin/list")
     R adminList(@RequestBody PageParam pageParam);
 
+    /**
+     * 管理端：售后/退款申请分页
+     */
+    @PostMapping("/order/admin/refund/list")
+    R refundList(@RequestBody PageParam pageParam);
+
+    /**
+     * 管理端：审核售后/退款申请
+     */
+    @PostMapping("/order/admin/refund/audit")
+    R refundAudit(@RequestBody java.util.Map<String, Object> body);
+
+    /**
+     * 用户端：校验当前用户是否购买并支付过某商品（商品评价资格校验，透传用户 JWT）
+     */
+    @PostMapping("/order/review/eligible")
+    R reviewEligible(@RequestBody java.util.Map<String, Object> body);
+
 }

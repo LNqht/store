@@ -94,6 +94,60 @@ public class ProductController {
     }
 
 
+    /**
+     * 商品评价列表（公开）
+     */
+    @PostMapping("review/list")
+    public Object reviewList(@RequestBody Map<String, Object> param) {
+        Object raw = param == null ? null : (param.get("productID") != null ? param.get("productID") : param.get("product_id"));
+        if (raw == null) {
+            return R.fail("商品ID不能为空");
+        }
+        int productId;
+        try {
+            productId = Integer.parseInt(String.valueOf(raw).trim());
+        } catch (NumberFormatException e) {
+            return R.fail("商品ID格式不正确");
+        }
+        int currentPage = parseInt(param.get("currentPage"), 1);
+        int pageSize = parseInt(param.get("pageSize"), 10);
+        return productService.reviewList(productId, currentPage, pageSize);
+    }
+
+    /**
+     * 新增商品评价（需登录且已购买并支付该商品，每个用户对同一商品仅可评价一次）
+     */
+    @PostMapping("review/add")
+    public Object reviewAdd(@RequestBody Map<String, Object> param) {
+        if (com.store.security.AuthContext.userId() == null) {
+            return R.NO_LOGIN();
+        }
+        Object raw = param == null ? null : (param.get("productID") != null ? param.get("productID") : param.get("product_id"));
+        if (raw == null) {
+            return R.fail("商品ID不能为空");
+        }
+        int productId;
+        try {
+            productId = Integer.parseInt(String.valueOf(raw).trim());
+        } catch (NumberFormatException e) {
+            return R.fail("商品ID格式不正确");
+        }
+        int rating = parseInt(param.get("rating"), 0);
+        Object content = param.get("content");
+        return productService.reviewAdd(productId, rating <= 0 ? null : rating, content == null ? null : String.valueOf(content));
+    }
+
+    private static int parseInt(Object value, int defaultValue) {
+        if (value == null) {
+            return defaultValue;
+        }
+        try {
+            return Integer.parseInt(String.valueOf(value).trim());
+        } catch (NumberFormatException e) {
+            return defaultValue;
+        }
+    }
+
     @PostMapping("detail")
     public Object detail(@RequestBody Map<String,Integer> param){
         Integer productID = param.get("productID");

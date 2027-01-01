@@ -557,3 +557,25 @@ textarea.input { height: auto; min-height: 76px; padding: 10px 12px; resize: ver
   .ai-fab { right: 14px; bottom: 16px; height: 44px; padding: 0 16px; }
   .ai-panel { right: 12px; bottom: 70px; height: 70vh; }
 }
+
+/* ---------- 商品评价 / 售后申请 / 订单详情 ---------- */
+.stars { color: #f5a623; letter-spacing: 1px; font-size: 14px; }
+.review-summary { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.review-summary strong { color: #f5a623; font-size: 16px; }
+.review-list { display: flex; flex-direction: column; }
+.review-item { padding: 12px 0; border-bottom: 1px dashed var(--line); }
+.review-item:last-child { border-bottom: none; }
+.review-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.review-head .stars { font-size: 13px; }
+.review-time { color: var(--muted); font-size: 12px; margin-left: auto; }
+.review-content { margin-top: 6px; font-size: 13px; line-height: 1.7; color: var(--ink-2); white-space: pre-wrap; word-break: break-word; }
+.review-form-wrap { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.review-form { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.review-form-row { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.review-form select.input { width: auto; min-width: 180px; height: 34px; padding: 0 8px; }
+.review-form textarea.input { width: 100%; min-height: 76px; padding: 8px 10px; resize: vertical; }
+.refund-box { margin-top: 14px; padding: 12px 14px; background: #fff9f5; border: 1px solid #ffe1d1; border-radius: var(--radius); }
+.refund-title { font-weight: 600; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
+.refund-box .kv { margin: 0; }
+.order-card-plain { border: none; box-shadow: none; }
+.detail-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; align-items: center; }

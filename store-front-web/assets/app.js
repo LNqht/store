@@ -282,6 +282,7 @@
     if (path === '/cart') return viewCart(view, ctx);
     if (path === '/collect') return viewCollect(view, ctx);
     if (path === '/checkout') return viewCheckout(view, ctx);
+    if ((m = path.match(/^\/order\/(\d+)$/))) { ctx.orderId = m[1]; return viewOrderDetail(view, ctx); }
     if (path === '/orders' || path === '/order') return viewOrders(view, ctx);
     if (path === '/address') return viewAddress(view, ctx);
     view.innerHTML = '<div class="empty"><div class="big">404</div><h3>页面不存在</h3><p class="muted">地址：' + esc(path) + '</p><a class="btn btn-primary" href="#/">回到首页</a></div>';
@@ -314,6 +315,14 @@
   }
 
   /* ------------------------------------------------------------------ 组件 */
+  function starsHtml(rating) {
+    var n = Math.round(Number(rating) || 0);
+    if (n < 0) n = 0;
+    if (n > 5) n = 5;
+    var out = '';
+    for (var i = 1; i <= 5; i++) out += (i <= n ? '★' : '☆');
+    return '<span class="stars" aria-label="' + n + ' 星">' + out + '</span>';
+  }
   function productCard(p) {
     var selling = p.product_selling_price != null ? p.product_selling_price : p.product_price;
     var oldPrice = (p.product_price != null && p.product_selling_price != null && Number(p.product_price) > Number(p.product_selling_price))
@@ -582,11 +591,16 @@
     return Promise.all([
       api('/product/detail', { productID: id }),
       api('/product/pictures', { productID: id }).catch(function () { return { data: [] }; }),
-      ensureCategories().catch(function () { return []; })
+      ensureCategories().catch(function () { return []; }),
+      api('/product/review/list', { productID: id, currentPage: 1, pageSize: 20 }).catch(function () {
+        return { data: { list: [], total: 0, avg_rating: 0 } };
+      })
     ]).then(function (arr) {
       if (!ctx.alive()) return;
       var product = arr[0].data;
       var pictures = arr[1].data || [];
+      var reviewData = (arr[3] && arr[3].data) || { list: [], total: 0, avg_rating: 0 };
+      reviewData.list = reviewData.list || [];
       if (!product) {
         view.innerHTML = '<div class="empty"><div class="big">∅</div><h3>商品不存在或已下架</h3><a class="btn btn-primary" href="#/products">去逛逛</a></div>';
         return;
@@ -648,7 +662,38 @@
         (pictures.length ? '<section class="section"><div class="section-head"><h2 class="section-title">商品详情图</h2></div><div class="detail-pictures">' +
           pictures.map(function (p) {
             return '<figure><img src="' + esc(imgUrl(p.product_picture)) + '" alt="' + esc(p.intro || '详情图') + '" loading="lazy" onerror="__imgFallback(this)" /><figcaption>' + esc(p.intro || '') + '</figcaption></figure>';
-          }).join('') + '</div></section>' : '');
+          }).join('') + '</div></section>' : '') +
+        '<section class="section" id="review-section">' +
+          '<div class="section-head">' +
+            '<h2 class="section-title">商品评价 <span class="muted" style="font-size:13px;font-weight:400">' + (reviewData.total || 0) + ' 条</span></h2>' +
+            (Number(reviewData.total) > 0 ? '<div class="review-summary">' + starsHtml(reviewData.avg_rating) + ' <strong>' + Number(reviewData.avg_rating || 0).toFixed(1) + '</strong> 分</div>' : '') +
+          '</div>' +
+          (reviewData.list.length
+            ? '<div class="review-list">' + reviewData.list.map(function (rv) {
+                return '<div class="review-item">' +
+                  '<div class="review-head"><strong>' + esc(rv.user_name || '匿名用户') + '</strong>' + starsHtml(rv.rating) +
+                    '<span class="review-time">' + esc(rv.created_at || '') + '</span></div>' +
+                  '<div class="review-content">' + esc(rv.content || '') + '</div>' +
+                '</div>';
+              }).join('') + '</div>'
+            : '<p class="muted" style="padding:6px 0 2px">还没有评价，购买并支付后可以来写第一条评价。</p>') +
+          '<div class="review-form-wrap">' +
+            (state.token
+              ? '<form id="review-form" class="review-form">' +
+                  '<div class="review-form-row"><label for="review-rating">评分</label>' +
+                    '<select id="review-rating" class="input">' +
+                      '<option value="5">★★★★★ 非常满意</option>' +
+                      '<option value="4">★★★★☆ 满意</option>' +
+                      '<option value="3">★★★☆☆ 一般</option>' +
+                      '<option value="2">★★☆☆☆ 不太满意</option>' +
+                      '<option value="1">★☆☆☆☆ 不满意</option>' +
+                    '</select></div>' +
+                  '<textarea id="review-content" class="input" rows="3" maxlength="500" placeholder="说说使用感受（至少 5 个字；仅购买并支付成功的用户可以评价）"></textarea>' +
+                  '<button class="btn btn-primary btn-sm" type="submit" id="review-submit">提交评价</button>' +
+                '</form>'
+              : '<p class="muted">登录并购买该商品后可以发表评价。<a href="#/login?redirect=' + encodeURIComponent('#/product/' + id) + '">去登录</a></p>') +
+          '</div>' +
+        '</section>';
 
       view.innerHTML = html;
 
@@ -717,6 +762,27 @@
           toast(err.message, 'warn');
         });
       });
+
+      var reviewForm = document.getElementById('review-form');
+      if (reviewForm) {
+        reviewForm.addEventListener('submit', function (ev) {
+          ev.preventDefault();
+          var ratingEl = document.getElementById('review-rating');
+          var contentEl = document.getElementById('review-content');
+          var submitBtn = document.getElementById('review-submit');
+          var rating = Number(ratingEl.value || 5);
+          var content = (contentEl.value || '').trim();
+          if (content.length < 5) { toast('评价内容至少 5 个字', 'warn'); return; }
+          submitBtn.disabled = true;
+          api('/product/review/add', { productID: id, rating: rating, content: content }).then(function (res) {
+            toast(res.msg || '评价成功', 'ok');
+            route();
+          }).catch(function (err) {
+            toast(err.message || '评价失败', 'err');
+            submitBtn.disabled = false;
+          });
+        });
+      }
     });
   }
 
@@ -1203,8 +1269,15 @@
   function viewOrders(view, ctx) {
     if (!requireLogin()) return Promise.resolve();
     view.innerHTML = loadingHtml('加载订单…');
-    return api('/order/list', {}).then(function (res) {
+    return Promise.all([
+      api('/order/list', {}),
+      api('/order/refund/list', {}).catch(function () { return { data: [] }; })
+    ]).then(function (arr) {
       if (!ctx.alive()) return;
+      var res = arr[0];
+      var refunds = (arr[1] && arr[1].data) || [];
+      var refundByOrder = {};
+      refunds.forEach(function (rf) { refundByOrder[String(rf.order_id)] = rf; });
       var groups = (res.data || []).filter(function (g) { return Array.isArray(g) && g.length; });
       document.title = '我的订单 · 云集市';
       if (!groups.length) {
@@ -1232,66 +1305,190 @@
             '<div style="font-weight:600">' + money(Number(o.product_price || 0) * Number(o.product_num || 0)) + '</div>' +
           '</div>';
         }).join('');
-        var repayBtn = head.pay_status === 'PENDING'
-          ? '<button class="btn btn-primary btn-sm" type="button" data-repay="' + esc(head.order_id) + '">继续支付</button>' +
-            '<button class="btn btn-sm btn-danger" type="button" data-cancel-order="' + esc(head.order_id) + '">取消订单</button>'
+        var refund = refundByOrder[String(head.order_id)] || null;
+        var refundTag = refund
+          ? '<span class="tag ' + (refund.status === 'APPROVED' ? 'tag-ok' : (refund.status === 'REJECTED' ? 'tag-err' : 'tag-warn')) + '">' + esc(refundStatusText(refund.status)) + '</span>'
           : '';
         return '<div class="order-card">' +
           '<div class="order-head">' +
             '<span>订单号 <strong>' + esc(head.order_id) + '</strong></span>' +
             '<span>' + esc(fmtTime(head.order_time)) + '</span>' +
             '<span class="' + payStatusClass(head.pay_status) + '">' + esc(payStatusText(head.pay_status)) + '</span>' +
+            refundTag +
           '</div>' +
           rows +
-          '<div class="order-foot"><span>共 ' + qty + ' 件商品</span><span>实付/应付 <strong>' + money(amount) + '</strong></span>' + repayBtn + '</div>' +
+          '<div class="order-foot"><span>共 ' + qty + ' 件商品</span><span>实付/应付 <strong>' + money(amount) + '</strong></span>' +
+            orderActionButtons(head, refund) +
+            '<a class="btn btn-sm btn-ghost" href="#/order/' + encodeURIComponent(head.order_id) + '">查看详情</a>' +
+          '</div>' +
         '</div>';
       }).join('');
       view.innerHTML = html;
 
-      // 待支付订单：取消订单（状态 PENDING -> CANCELLED 并回补库存）
-      qs('[data-cancel-order]', view).forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          var oid = btn.getAttribute('data-cancel-order');
-          if (!window.confirm('确定取消这笔订单吗？取消后预扣的库存会释放，需要重新下单。')) return;
-          var oldText = btn.textContent;
-          btn.disabled = true;
-          btn.textContent = '取消中…';
-          api('/order/cancel', { order_id: oid }).then(function (res) {
-            toast(res.msg || '订单已取消', 'ok');
-            route();
-          }).catch(function (err) {
-            toast(err.message || '取消订单失败', 'err');
-            btn.disabled = false;
-            btn.textContent = oldText;
-            if (/已支付|不存在/.test(err.message || '')) route();
-          });
-        });
-      });
+      bindOrderCardActions(view);
+    });
+  }
 
-      // 待支付订单：继续支付（重新向后端申请支付宝表单）
-      qs('[data-repay]', view).forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          var oid = btn.getAttribute('data-repay');
-          var oldText = btn.textContent;
-          btn.disabled = true;
-          btn.textContent = '生成支付表单…';
-          api('/order/pay', { order_id: oid }).then(function (r) {
-            var data = r.data || {};
-            btn.disabled = false;
-            btn.textContent = oldText;
-            if (data.pay_form) {
-              submitPayForm(data.pay_form);
-            } else {
-              toast('后端未返回支付表单', 'err');
-            }
-          }).catch(function (err) {
-            toast(err.message || '继续支付失败', 'err');
-            btn.disabled = false;
-            btn.textContent = oldText;
-            if (/已支付|已取消|超过支付时限/.test(err.message || '')) route();
-          });
+  function refundStatusText(status) {
+    if (status === 'APPLIED') return '售后处理中';
+    if (status === 'APPROVED') return '售后已通过';
+    if (status === 'REJECTED') return '售后被拒绝';
+    return status || '';
+  }
+
+  function orderActionButtons(head, refund) {
+    var html = '';
+    if (head.pay_status === 'PENDING') {
+      html += '<button class="btn btn-primary btn-sm" type="button" data-repay="' + esc(head.order_id) + '">继续支付</button>';
+      html += '<button class="btn btn-sm btn-danger" type="button" data-cancel-order="' + esc(head.order_id) + '">取消订单</button>';
+    } else if (head.pay_status === 'PAID') {
+      if (!refund) {
+        html += '<button class="btn btn-sm" type="button" data-refund="' + esc(head.order_id) + '">申请售后</button>';
+      } else if (refund.status === 'REJECTED') {
+        html += '<button class="btn btn-sm" type="button" data-refund="' + esc(head.order_id) + '">重新申请售后</button>';
+      }
+    }
+    return html;
+  }
+
+  function bindOrderCardActions(root) {
+    // 待支付订单：取消订单（状态 PENDING -> CANCELLED 并回补库存）
+    qs('[data-cancel-order]', root).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var oid = btn.getAttribute('data-cancel-order');
+        if (!window.confirm('确定取消这笔订单吗？取消后预扣的库存会释放，需要重新下单。')) return;
+        var oldText = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = '取消中…';
+        api('/order/cancel', { order_id: oid }).then(function (res) {
+          toast(res.msg || '订单已取消', 'ok');
+          route();
+        }).catch(function (err) {
+          toast(err.message || '取消订单失败', 'err');
+          btn.disabled = false;
+          btn.textContent = oldText;
+          if (/已支付|不存在/.test(err.message || '')) route();
         });
       });
+    });
+
+    // 待支付订单：继续支付（重新向后端申请支付宝表单）
+    qs('[data-repay]', root).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var oid = btn.getAttribute('data-repay');
+        var oldText = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = '生成支付表单…';
+        api('/order/pay', { order_id: oid }).then(function (r) {
+          var data = r.data || {};
+          btn.disabled = false;
+          btn.textContent = oldText;
+          if (data.pay_form) {
+            submitPayForm(data.pay_form);
+          } else {
+            toast('后端未返回支付表单', 'err');
+          }
+        }).catch(function (err) {
+          toast(err.message || '继续支付失败', 'err');
+          btn.disabled = false;
+          btn.textContent = oldText;
+          if (/已支付|已取消|超过支付时限/.test(err.message || '')) route();
+        });
+      });
+    });
+
+    // 已支付订单：申请售后（提交退款申请，由后台审核；通过后人工在支付宝后台退款）
+    qs('[data-refund]', root).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var oid = btn.getAttribute('data-refund');
+        var reason = window.prompt('请填写售后/退款原因（如：商品质量问题、不想要了等，2~200 字）：', '');
+        if (reason === null) return;
+        reason = (reason || '').trim();
+        if (reason.length < 2) { toast('请填写至少 2 个字的售后原因', 'warn'); return; }
+        var oldText = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = '提交中…';
+        api('/order/refund/apply', { order_id: oid, reason: reason }).then(function (res) {
+          toast(res.msg || '售后申请已提交', 'ok');
+          route();
+        }).catch(function (err) {
+          toast(err.message || '提交售后申请失败', 'err');
+          btn.disabled = false;
+          btn.textContent = oldText;
+        });
+      });
+    });
+  }
+
+  /* ------------------------------------------------------------------ 订单详情 */
+  function viewOrderDetail(view, ctx) {
+    if (!requireLogin()) return Promise.resolve();
+    var oid = String(ctx.orderId);
+    view.innerHTML = loadingHtml('加载订单详情…');
+    return Promise.all([
+      api('/order/list', {}),
+      api('/order/refund/list', {}).catch(function () { return { data: [] }; })
+    ]).then(function (arr) {
+      if (!ctx.alive()) return;
+      var groups = (arr[0].data || []).filter(function (g) { return Array.isArray(g) && g.length; });
+      var refunds = (arr[1] && arr[1].data) || [];
+      var refund = null;
+      refunds.forEach(function (rf) { if (String(rf.order_id) === oid) refund = rf; });
+      var group = null;
+      groups.forEach(function (g) { if (String(g[0].order_id) === oid) group = g; });
+      if (!group) {
+        view.innerHTML = '<div class="empty"><div class="big">∅</div><h3>订单不存在</h3><p class="muted">只能查看自己的订单</p><a class="btn btn-primary" href="#/orders">返回我的订单</a></div>';
+        return;
+      }
+      document.title = '订单详情 ' + oid + ' · 云集市';
+      var head = group[0];
+      var qty = group.reduce(function (a, o) { return a + Number(o.product_num || 0); }, 0);
+      var amount = head.total_amount != null ? head.total_amount : group.reduce(function (a, o) { return a + Number(o.product_price || 0) * Number(o.product_num || 0); }, 0);
+      var itemsHtml = group.map(function (o) {
+        return '<div class="order-item">' +
+          '<a class="thumb" href="#/product/' + encodeURIComponent(o.product_id) + '"><img src="' + esc(imgUrl(o.product_picture)) + '" alt="' + esc(o.product_name) + '" onerror="__imgFallback(this)" /></a>' +
+          '<div class="meta">' +
+            '<div class="name"><a href="#/product/' + encodeURIComponent(o.product_id) + '">' + esc(o.product_name) + '</a></div>' +
+            '<div class="sub">' + money(o.product_price) + ' × ' + o.product_num + '</div>' +
+          '</div>' +
+          '<div style="font-weight:600">' + money(Number(o.product_price || 0) * Number(o.product_num || 0)) + '</div>' +
+        '</div>';
+      }).join('');
+      var refundHtml = '';
+      if (refund) {
+        refundHtml = '<div class="refund-box">' +
+          '<div class="refund-title">售后信息 <span class="tag ' + (refund.status === 'APPROVED' ? 'tag-ok' : (refund.status === 'REJECTED' ? 'tag-err' : 'tag-warn')) + '">' + esc(refundStatusText(refund.status)) + '</span></div>' +
+          '<dl class="kv">' +
+            '<dt>申请编号</dt><dd>' + esc(refund.refund_id) + '</dd>' +
+            '<dt>退款金额</dt><dd>' + money(refund.amount) + '</dd>' +
+            '<dt>申请原因</dt><dd>' + esc(refund.reason || '') + '</dd>' +
+            '<dt>申请时间</dt><dd>' + esc(refund.created_at || '') + '</dd>' +
+            (refund.audited_at ? '<dt>审核时间</dt><dd>' + esc(refund.audited_at) + '</dd>' : '') +
+            (refund.admin_remark ? '<dt>审核备注</dt><dd>' + esc(refund.admin_remark) + '</dd>' : '') +
+          '</dl>' +
+        '</div>';
+      }
+      view.innerHTML =
+        '<div class="breadcrumb"><a href="#/">首页</a> / <a href="#/orders">我的订单</a> / 订单详情</div>' +
+        '<div class="page-head"><h1 class="page-title">订单详情</h1></div>' +
+        '<div class="panel">' +
+          '<div class="order-card order-card-plain">' +
+            '<div class="order-head">' +
+              '<span>订单号 <strong>' + esc(head.order_id) + '</strong></span>' +
+              '<span>' + esc(fmtTime(head.order_time)) + '</span>' +
+              '<span class="' + payStatusClass(head.pay_status) + '">' + esc(payStatusText(head.pay_status)) + '</span>' +
+            '</div>' +
+            itemsHtml +
+            '<div class="order-foot"><span>共 ' + qty + ' 件商品</span><span>实付/应付 <strong>' + money(amount) + '</strong></span></div>' +
+          '</div>' +
+          refundHtml +
+          '<div class="detail-actions">' +
+            orderActionButtons(head, refund) +
+            '<a class="btn btn-ghost" href="#/orders">返回我的订单</a>' +
+          '</div>' +
+          '<p class="form-note" style="margin-top:10px">支付状态由支付宝异步通知更新；待支付订单 15 分钟未支付会自动取消并释放库存。售后申请审核通过后由客服人工在支付宝后台完成退款。</p>' +
+        '</div>';
+      bindOrderCardActions(view);
     });
   }
 

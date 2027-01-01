@@ -28,6 +28,7 @@ public class AuthInterceptor implements HandlerInterceptor {
             "/product/list", "/product/ids", "/product/promo", "/product/hots",
             "/product/category/list", "/product/bycategory", "/product/all", "/product/detail",
             "/product/pictures", "/product/search", "/product/category/count",
+            "/product/review/list",
             "/product/reserve", "/product/release",
             "/carousel/list",
             "/category", "/category/names", "/category/*",
@@ -52,7 +53,9 @@ public class AuthInterceptor implements HandlerInterceptor {
             "/user/address/*",
             "/cart/save", "/cart/list", "/cart/update", "/cart/remove",
             "/collect/save", "/collect/list", "/collect/remove",
-            "/order/save", "/order/list", "/order/pay", "/order/cancel"
+            "/order/save", "/order/list", "/order/pay", "/order/cancel",
+            "/order/refund/apply", "/order/refund/list", "/order/review/eligible",
+            "/product/review/add"
     );
 
     public AuthInterceptor(JwtUtil jwtUtil) {

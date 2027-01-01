@@ -7,11 +7,15 @@ import com.alipay.api.request.AlipayTradePagePayRequest;
 import com.alipay.api.response.AlipayTradePagePayResponse;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.qiuhongtao.clients.ProductClient;
 import com.qiuhongtao.order.mapper.OrderMapper;
 import com.qiuhongtao.order.mapper.OrderPaymentMapper;
+import com.qiuhongtao.order.mapper.OrderRefundMapper;
 import com.qiuhongtao.order.pojo.OrderPayment;
+import com.qiuhongtao.order.pojo.OrderRefund;
 import com.qiuhongtao.order.service.OrderService;
 import com.qiuhongtao.param.CartClearParam;
 import com.qiuhongtao.param.OrderParam;
@@ -69,6 +73,9 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
 
     @Autowired
     private OrderPaymentMapper orderPaymentMapper;
+
+    @Autowired
+    private OrderRefundMapper orderRefundMapper;
 
     @Autowired
     private PlatformTransactionManager transactionManager;
@@ -512,6 +519,156 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
         }
         log.info("用户主动取消订单成功 orderId={} userId={}", orderId, userId);
         return R.ok("订单已取消");
+    }
+
+    /**
+     * 用户提交售后/退款申请：仅本人、仅已支付订单；每单保留一条申请，被拒后可修改原因重新提交。
+     * 注意：审核通过只代表同意退款，实际资金退款由人工在支付宝商户后台完成。
+     */
+    @Override
+    public R applyRefund(Long orderId, String reason, Integer userId) {
+        if (orderId == null || userId == null) {
+            return R.NO_LOGIN();
+        }
+        String trimmed = reason == null ? "" : reason.trim();
+        if (trimmed.length() < 2) {
+            return R.fail("请填写售后原因（至少 2 个字）");
+        }
+        if (trimmed.length() > 200) {
+            return R.fail("售后原因请控制在 200 字以内");
+        }
+        OrderPayment payment = orderPaymentMapper.selectOne(new QueryWrapper<OrderPayment>()
+                .eq("order_id", orderId).eq("user_id", userId));
+        if (payment == null) {
+            return R.fail("订单不存在");
+        }
+        if (OrderPayment.STATUS_PENDING.equals(payment.getStatus())) {
+            return R.fail("订单尚未支付，无需申请售后；待支付订单可直接取消");
+        }
+        if (!OrderPayment.STATUS_PAID.equals(payment.getStatus())) {
+            return R.fail("仅已支付订单可申请售后");
+        }
+        OrderRefund existing = orderRefundMapper.selectOne(new QueryWrapper<OrderRefund>().eq("order_id", orderId));
+        Date now = new Date();
+        if (existing != null) {
+            if (OrderRefund.STATUS_APPLIED.equals(existing.getStatus())) {
+                return R.fail("该订单已提交售后申请，正在处理中");
+            }
+            if (OrderRefund.STATUS_APPROVED.equals(existing.getStatus())) {
+                return R.fail("该订单售后已处理完成，不能重复申请");
+            }
+            UpdateWrapper<OrderRefund> uw = new UpdateWrapper<>();
+            uw.eq("refund_id", existing.getRefundId())
+                    .eq("status", OrderRefund.STATUS_REJECTED)
+                    .set("reason", trimmed)
+                    .set("status", OrderRefund.STATUS_APPLIED)
+                    .set("admin_remark", null)
+                    .set("audited_at", null)
+                    .set("created_at", now);
+            int updated = orderRefundMapper.update(null, uw);
+            if (updated <= 0) {
+                return R.fail("售后申请状态已变化，请刷新后重试");
+            }
+            log.info("用户重新提交售后申请 orderId={} userId={} refundId={}", orderId, userId, existing.getRefundId());
+            return R.ok("售后申请已重新提交，客服将尽快处理");
+        }
+        OrderRefund refund = new OrderRefund();
+        refund.setOrderId(orderId);
+        refund.setUserId(userId);
+        refund.setReason(trimmed);
+        refund.setAmount(payment.getTotalAmount());
+        refund.setStatus(OrderRefund.STATUS_APPLIED);
+        refund.setCreatedAt(now);
+        try {
+            orderRefundMapper.insert(refund);
+        } catch (DuplicateKeyException e) {
+            return R.fail("该订单已提交售后申请，正在处理中");
+        }
+        log.info("用户提交售后申请 orderId={} userId={} refundId={}", orderId, userId, refund.getRefundId());
+        return R.ok("售后申请已提交，客服将在 1-3 个工作日内处理");
+    }
+
+    @Override
+    public R listRefunds(Integer userId) {
+        if (userId == null) {
+            return R.NO_LOGIN();
+        }
+        List<OrderRefund> list = orderRefundMapper.selectList(new QueryWrapper<OrderRefund>()
+                .eq("user_id", userId)
+                .orderByDesc("refund_id"));
+        return R.ok(list);
+    }
+
+    @Override
+    public R adminRefundList(PageParam pageParam) {
+        int currentPage = Math.max(pageParam.getCurrentPage(), 1);
+        int pageSize = Math.min(Math.max(pageParam.getPageSize(), 1), 100);
+        int offset = (currentPage - 1) * pageSize;
+        // 该模块未启用 MyBatis-Plus 分页插件，这里显式 LIMIT/OFFSET + COUNT，行为与后台订单分页一致
+        List<OrderRefund> records = orderRefundMapper.selectList(new QueryWrapper<OrderRefund>()
+                .orderByDesc("refund_id")
+                .last("LIMIT " + offset + ", " + pageSize));
+        Long total = orderRefundMapper.selectCount(new QueryWrapper<OrderRefund>());
+        return R.ok("查询成功", records, total == null ? 0L : total);
+    }
+
+    @Override
+    public R auditRefund(Long refundId, boolean approve, String remark) {
+        if (refundId == null) {
+            return R.fail("申请编号不能为空");
+        }
+        OrderRefund refund = orderRefundMapper.selectById(refundId);
+        if (refund == null) {
+            return R.fail("售后申请不存在");
+        }
+        if (!OrderRefund.STATUS_APPLIED.equals(refund.getStatus())) {
+            return R.fail("该售后申请已处理，不能重复审核");
+        }
+        String remarkTrim = remark == null ? "" : remark.trim();
+        if (remarkTrim.length() > 200) {
+            remarkTrim = remarkTrim.substring(0, 200);
+        }
+        UpdateWrapper<OrderRefund> uw = new UpdateWrapper<>();
+        uw.eq("refund_id", refundId)
+                .eq("status", OrderRefund.STATUS_APPLIED)
+                .set("status", approve ? OrderRefund.STATUS_APPROVED : OrderRefund.STATUS_REJECTED)
+                .set("admin_remark", remarkTrim.isEmpty() ? null : remarkTrim)
+                .set("audited_at", new Date());
+        int updated = orderRefundMapper.update(null, uw);
+        if (updated <= 0) {
+            return R.fail("该售后申请已处理，不能重复审核");
+        }
+        log.info("管理员审核售后申请 refundId={} orderId={} approve={}", refundId, refund.getOrderId(), approve);
+        return R.ok(approve ? "已通过退款申请（请人工在支付宝后台完成退款）" : "已拒绝退款申请");
+    }
+
+    @Override
+    public R reviewEligible(Integer productId, Integer userId) {
+        Map<String, Object> data = new HashMap<>();
+        data.put("eligible", false);
+        if (productId == null || userId == null) {
+            return R.ok(data);
+        }
+        List<Order> orders = this.list(new QueryWrapper<Order>()
+                .eq("user_id", userId).eq("product_id", productId));
+        if (orders == null || orders.isEmpty()) {
+            return R.ok(data);
+        }
+        Set<Long> orderIds = new LinkedHashSet<>();
+        for (Order o : orders) {
+            orderIds.add(o.getOrderId());
+        }
+        OrderPayment paid = orderPaymentMapper.selectOne(new QueryWrapper<OrderPayment>()
+                .eq("user_id", userId)
+                .eq("status", OrderPayment.STATUS_PAID)
+                .in("order_id", orderIds)
+                .orderByDesc("id")
+                .last("LIMIT 1"));
+        if (paid != null) {
+            data.put("eligible", true);
+            data.put("order_id", paid.getOrderId());
+        }
+        return R.ok(data);
     }
 
     /**

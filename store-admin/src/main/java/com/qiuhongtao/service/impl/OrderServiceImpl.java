@@ -31,4 +31,22 @@ public class OrderServiceImpl implements OrderService {
 
         return r;
     }
+
+    @Override
+    public Object refundList(PageParam pageParam) {
+        R r = orderClient.refundList(pageParam);
+        log.info("OrderServiceImpl.refundList业务结束，code:{}", r == null ? null : r.getCode());
+        return r;
+    }
+
+    @Override
+    public Object auditRefund(Long refundId, Boolean approve, String remark) {
+        java.util.Map<String, Object> body = new java.util.HashMap<>();
+        body.put("refund_id", refundId);
+        body.put("approve", approve == null ? Boolean.FALSE : approve);
+        body.put("remark", remark);
+        R r = orderClient.refundAudit(body);
+        log.info("OrderServiceImpl.auditRefund refundId={} approve={} code={}", refundId, approve, r == null ? null : r.getCode());
+        return r;
+    }
 }

@@ -123,4 +123,14 @@ public interface ProductService extends IService<Product> {
      * @return
      */
     R remove(Integer productId);
+
+    /**
+     * 商品评价列表（公开）：data={list,total,count,avg_rating,current_page,page_size}
+     */
+    Object reviewList(Integer productId, int currentPage, int pageSize);
+
+    /**
+     * 新增商品评价：需登录、已购买并支付过该商品，每人对同一商品仅可评价一次
+     */
+    Object reviewAdd(Integer productId, Integer rating, String content);
 }

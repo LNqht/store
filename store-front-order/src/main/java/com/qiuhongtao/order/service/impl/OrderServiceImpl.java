@@ -3,10 +3,13 @@ package com.qiuhongtao.order.service.impl;
 import com.alibaba.fastjson.JSONObject;
 import com.alipay.api.AlipayClient;
 import com.alipay.api.internal.util.AlipaySignature;
+import com.alipay.api.domain.AlipayTradeQueryModel;
 import com.alipay.api.domain.AlipayTradeRefundModel;
 import com.alipay.api.request.AlipayTradePagePayRequest;
+import com.alipay.api.request.AlipayTradeQueryRequest;
 import com.alipay.api.request.AlipayTradeRefundRequest;
 import com.alipay.api.response.AlipayTradePagePayResponse;
+import com.alipay.api.response.AlipayTradeQueryResponse;
 import com.alipay.api.response.AlipayTradeRefundResponse;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
@@ -765,6 +768,97 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
             data.put("order_id", paid.getOrderId());
         }
         return R.ok(data);
+    }
+
+    /**
+     * 主动查询支付宝交易（alipay.trade.query）兜底同步支付状态：
+     * 与异步回调形成双保险——回调延迟/丢失时，用户从支付宝回跳订单页即可自动确认已支付。
+     */
+    @Override
+    public R syncPayStatus(Long orderId, Integer userId) {
+        if (orderId == null || userId == null) {
+            return R.NO_LOGIN();
+        }
+        OrderPayment payment = orderPaymentMapper.selectOne(new QueryWrapper<OrderPayment>()
+                .eq("order_id", orderId).eq("user_id", userId));
+        if (payment == null) {
+            return R.fail("订单不存在");
+        }
+        Map<String, Object> data = new HashMap<>();
+        data.put("order_id", orderId);
+        data.put("total_amount", payment.getTotalAmount());
+        data.put("pay_status", payment.getStatus());
+        data.put("synced", false);
+        if (!OrderPayment.STATUS_PENDING.equals(payment.getStatus())) {
+            return R.ok("查询成功", data);
+        }
+        AlipayTradeQueryResponse response;
+        try {
+            response = queryAlipayTrade(orderId);
+        } catch (Exception e) {
+            log.warn("查询支付宝交易状态异常 orderId={} err={}", orderId, e.getMessage());
+            return R.ok("暂时无法查询支付宝支付结果", data);
+        }
+        if (response == null) {
+            return R.ok("查询成功", data);
+        }
+        String tradeStatus = response.getTradeStatus();
+        if (tradeStatus != null) {
+            data.put("alipay_trade_status", tradeStatus);
+        }
+        if (!response.isSuccess()) {
+            // 常见于用户尚未打开收银台/未扫码（ACQ.TRADE_NOT_EXIST），保持待支付即可
+            log.info("支付宝交易查询未成功 orderId={} code={} subCode={} subMsg={}",
+                    orderId, response.getCode(), response.getSubCode(), response.getSubMsg());
+            return R.ok("查询成功", data);
+        }
+        if ("TRADE_SUCCESS".equals(tradeStatus) || "TRADE_FINISHED".equals(tradeStatus)) {
+            BigDecimal paidAmount = null;
+            try {
+                if (response.getTotalAmount() != null) {
+                    paidAmount = new BigDecimal(response.getTotalAmount());
+                }
+            } catch (NumberFormatException ignore) {
+                // 金额解析失败按不一致处理
+            }
+            if (paidAmount == null || payment.getTotalAmount() == null
+                    || paidAmount.compareTo(payment.getTotalAmount()) != 0) {
+                log.error("支付宝交易金额与订单金额不一致 orderId={} alipayAmount={} orderAmount={}",
+                        orderId, response.getTotalAmount(), payment.getTotalAmount());
+                return R.fail("支付宝支付金额与订单金额不一致，请联系客服核对");
+            }
+            UpdateWrapper<OrderPayment> wrapper = new UpdateWrapper<>();
+            wrapper.eq("order_id", orderId)
+                    .eq("status", OrderPayment.STATUS_PENDING)
+                    .set("status", OrderPayment.STATUS_PAID)
+                    .set("alipay_trade_no", response.getTradeNo())
+                    .set("paid_at", new Date());
+            int updated = orderPaymentMapper.update(null, wrapper);
+            if (updated > 0) {
+                log.info("主动查单确认支付成功 orderId={} tradeNo={} tradeStatus={}", orderId, response.getTradeNo(), tradeStatus);
+                data.put("synced", true);
+                data.put("pay_status", OrderPayment.STATUS_PAID);
+                return R.ok("支付成功，订单状态已更新", data);
+            }
+            // 并发：异步回调或超时关单已先行改状态，重新查询后返回真实状态
+            OrderPayment latest = orderPaymentMapper.selectOne(new QueryWrapper<OrderPayment>().eq("order_id", orderId));
+            if (latest != null) {
+                data.put("pay_status", latest.getStatus());
+            }
+            return R.ok("查询成功", data);
+        }
+        return R.ok("查询成功", data);
+    }
+
+    /**
+     * 调用支付宝交易查询接口（alipay.trade.query），抽出为 protected 便于单测覆写。
+     */
+    protected AlipayTradeQueryResponse queryAlipayTrade(long orderId) throws Exception {
+        AlipayTradeQueryModel model = new AlipayTradeQueryModel();
+        model.setOutTradeNo(String.valueOf(orderId));
+        AlipayTradeQueryRequest request = new AlipayTradeQueryRequest();
+        request.setBizModel(model);
+        return alipayClient.execute(request);
     }
 
     /**

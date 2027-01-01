@@ -54,7 +54,7 @@ public class AuthInterceptor implements HandlerInterceptor {
             "/cart/save", "/cart/list", "/cart/update", "/cart/remove",
             "/collect/save", "/collect/list", "/collect/remove",
             "/order/save", "/order/list", "/order/pay", "/order/cancel",
-            "/order/refund/apply", "/order/refund/list", "/order/review/eligible",
+            "/order/refund/apply", "/order/refund/list", "/order/review/eligible", "/order/sync",
             "/product/review/add"
     );
 

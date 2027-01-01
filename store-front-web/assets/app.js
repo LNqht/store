@@ -1269,11 +1269,31 @@
   function viewOrders(view, ctx) {
     if (!requireLogin()) return Promise.resolve();
     view.innerHTML = loadingHtml('加载订单…');
-    return Promise.all([
-      api('/order/list', {}),
-      api('/order/refund/list', {}).catch(function () { return { data: [] }; })
-    ]).then(function (arr) {
-      if (!ctx.alive()) return;
+    // 支付宝同步回跳（ALIPAY_RETURN_URL=#/order）会带上 out_trade_no：先主动查单兜底，再加载列表
+    var returnOrderId = ctx.query && ctx.query.out_trade_no ? String(ctx.query.out_trade_no) : '';
+    var pre = returnOrderId
+      ? api('/order/sync', { order_id: returnOrderId }).catch(function () { return null; }).then(function (syncRes) {
+          if (!ctx.alive()) return syncRes;
+          var sd = (syncRes && syncRes.data) || {};
+          if (sd.synced) {
+            toast('支付成功，订单状态已更新为已支付', 'ok');
+          } else if (sd.pay_status === 'PENDING') {
+            toast('正在确认支付结果，请稍候…', 'warn');
+          }
+          // 清掉地址栏里的支付宝回跳参数，避免刷新时重复查单
+          try { history.replaceState(null, '', '#/order'); } catch (e) { /* ignore */ }
+          return syncRes;
+        })
+      : Promise.resolve(null);
+
+    return pre.then(function () {
+      if (!ctx.alive()) return null;
+      return Promise.all([
+        api('/order/list', {}),
+        api('/order/refund/list', {}).catch(function () { return { data: [] }; })
+      ]);
+    }).then(function (arr) {
+      if (!arr || !ctx.alive()) return;
       var res = arr[0];
       var refunds = (arr[1] && arr[1].data) || [];
       var refundByOrder = {};
@@ -1326,7 +1346,45 @@
       view.innerHTML = html;
 
       bindOrderCardActions(view);
+
+      // 存在待支付订单时自动轮询支付状态（最长约 30 秒），状态变化后自动刷新页面
+      var pendingCount = sorted.filter(function (g) {
+        return g[0].pay_status === 'PENDING';
+      }).length;
+      if (pendingCount > 0) {
+        startPendingOrderWatch(ctx, pendingCount);
+      }
     });
+  }
+
+  // 支付结果兜底轮询：回调延迟/丢失时主动刷新订单状态（最多 10 次 × 3 秒）
+  function startPendingOrderWatch(ctx, initialPending) {
+    var tries = 0;
+    var maxTries = 10;
+    var timer = null;
+    function stop() {
+      if (timer) { clearTimeout(timer); timer = null; }
+    }
+    onCleanup(stop);
+    function tick() {
+      if (!ctx.alive() || tries >= maxTries) { stop(); return; }
+      tries++;
+      api('/order/list', {}).then(function (res) {
+        if (!ctx.alive()) { stop(); return; }
+        var groups = (res.data || []).filter(function (g) { return Array.isArray(g) && g.length; });
+        var pending = groups.filter(function (g) { return g[0].pay_status === 'PENDING'; }).length;
+        if (pending < initialPending) {
+          stop();
+          toast('支付状态已更新', 'ok');
+          route();
+          return;
+        }
+        timer = setTimeout(tick, 3000);
+      }).catch(function () {
+        timer = setTimeout(tick, 3000);
+      });
+    }
+    timer = setTimeout(tick, 3000);
   }
 
   function refundStatusText(status) {

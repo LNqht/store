@@ -44,6 +44,14 @@ public interface OrderService extends IService<Order> {
     R cancel(Long orderId, Integer userId);
 
     /**
+     * 主动查询支付宝交易状态（alipay.trade.query）兜底：
+     * 用于支付宝同步回跳订单页时确认支付结果，防止异步回调延迟或丢失导致订单一直“待支付”。
+     * 仅本人订单；仅 PENDING 订单会查询支付宝；若支付宝返回 TRADE_SUCCESS/TRADE_FINISHED 且金额一致，
+     * 条件更新 PENDING -> PAID（与异步回调幂等并存）。返回 data={order_id,pay_status,total_amount,synced,alipay_trade_status?}。
+     */
+    R syncPayStatus(Long orderId, Integer userId);
+
+    /**
      * 用户提交售后/退款申请（仅本人、仅 PAID 订单；同一订单保留一条申请，被拒绝后可重新提交）
      * @param orderId 订单号
      * @param reason  申请原因（2~200 字）

@@ -43,6 +43,10 @@ public class TraceIdFilter implements Filter {
             traceId = UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         }
         MDC.put(TRACE_ID, traceId);
+        if (request instanceof HttpServletRequest) {
+            // 同时放进 request attribute：Feign 拦截器/异步处理取当前链路 id 时更可靠（不依赖日志实现）
+            ((HttpServletRequest) request).setAttribute(TRACE_ID, traceId);
+        }
         if (response instanceof HttpServletResponse) {
             ((HttpServletResponse) response).setHeader(HEADER, traceId);
         }

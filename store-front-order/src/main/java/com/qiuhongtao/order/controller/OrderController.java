@@ -184,6 +184,28 @@ public class OrderController {
     }
 
     /**
+     * 主动同步支付状态（支付宝回跳订单页时兜底查单；仅本人订单）
+     */
+    @PostMapping("/sync")
+    public Object sync(@RequestBody Map<String, Object> body) {
+        Integer userId = AuthContext.userId();
+        if (userId == null) {
+            return R.NO_LOGIN();
+        }
+        Object raw = body == null ? null : body.get("order_id");
+        if (raw == null || String.valueOf(raw).trim().isEmpty()) {
+            return R.fail("订单号不能为空");
+        }
+        long orderId;
+        try {
+            orderId = Long.parseLong(String.valueOf(raw).trim());
+        } catch (NumberFormatException e) {
+            return R.fail("订单号格式不正确");
+        }
+        return orderService.syncPayStatus(orderId, userId);
+    }
+
+    /**
      * 管理端：检查订单是否包含某商品（ADMIN）
      */
     @PostMapping("/check")

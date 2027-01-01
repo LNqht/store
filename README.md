@@ -114,6 +114,7 @@ docs/
   数据库重建说明.md         8 个库完整表结构、演示数据、导入步骤、账号与排错
   Docker部署指南.md         Linux VM + Docker Compose 从零部署整套系统
   从零上线TODO清单.md       阶段 0–8 逐项操作/解释/完成标志（含消费者前端与 AI 阶段）
+  新手上线操作手册.md       从只有代码到跑起来的按序命令手册（架构图、功能对照、验收、排错）
   消费者前端说明.md         消费者端页面/路由、接口契约适配、Nginx 代理与验收清单
 docker-compose.yml          一键编排：5 个中间件 + 11 个微服务 + 网关 + 消费者前端(web)
 store-front-web/            消费者前端（index.html / assets/app.js / assets/app.css / nginx.conf）

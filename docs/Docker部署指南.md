@@ -1,7 +1,7 @@
 # Linux 虚拟机 + Docker 从零部署指南
 
 > 适用环境：Linux 虚拟机（x86_64），已安装 Docker 与 Docker Compose v2。
-> 目标架构：**中间件（MySQL、Redis、RabbitMQ、Nacos、Elasticsearch+IK）和全部 Java 微服务都运行在同一台 Linux VM 的 Docker 里**，只需要暴露网关 3000 端口给外部（或前端）。
+> 目标架构：**中间件（MySQL、Redis、RabbitMQ、Nacos、Elasticsearch+IK）、全部 Java 微服务和消费者前端 Nginx 都运行在同一台 Linux VM 的 Docker 里**，对外只需暴露网关 3000 与前端 8080（若不用自带前端，只开 3000）。
 > 相关文件：仓库根目录 `docker-compose.yml`、`deploy/es/Dockerfile`、`scripts/vm-start.sh`、`.env.example`、`sql/init_full.sql`。
 
 ---
@@ -22,7 +22,7 @@ Windows 浏览器/前端 ──> http://<VM_IP>:3000  (gateway-service)
         └── elasticsearch:9200（自定义镜像含 IK，仅映射到 VM 的 127.0.0.1）
 ```
 
-- 对外暴露：**只有 gateway 的 3000**；
+- 对外暴露：**gateway 的 3000（API + 后台）与 web 的 8080（消费者前端）**；web 由 Nginx 托管 `store-front-web/` 并把 `/user /product /cart /collect /order /carousel /category /search /public` 同源反代到 `gateway:3000`，因此浏览器无 CORS 问题；
 - MySQL/Nacos/RabbitMQ 管理台/ES 的端口在 `docker-compose.yml` 里绑定为 `127.0.0.1`，在 VM 内可访问，Windows 需要通过 SSH 隧道访问；
 - 各服务端口不单独暴露：user 3001、static 3002、carousel 3003、product 3004、category 3005、search 3007、collect 3008、cart 3009、order 3010、admin 3011。它们通过 Docker 网络以容器名互相访问。
 
@@ -207,6 +207,15 @@ docker compose logs -f --tail=100 order
 
 把 `<VM_IP>` 换成 `ip addr` 看到的虚拟机地址（NAT 模式的 VM 需在虚拟化软件里做端口转发，或改用桥接网络）。
 
+### 6.0 消费者前端（新增）
+
+浏览器打开：`http://<VM_IP>:8080/#/`（容器 `store-web`，nginx:1.27-alpine）。
+
+- 演示账号：`alice / Alice@123456`、`bob / Bob@123456`；
+- 页面：首页/分类/搜索/商品详情/购物车/收藏/确认订单/我的订单/收货地址；
+- 页面路由与字段契约见 [消费者前端说明](消费者前端说明.md)；
+- 需要防火墙放行 8080；若没启动 `web`，先执行 `docker compose up -d web`。
+
 ### 6.1 后台管理端
 
 浏览器打开：`http://<VM_IP>:3000/admin/`
@@ -299,6 +308,7 @@ docker compose up -d mysql redis rabbitmq elasticsearch nacos
 | 服务启动报 Nacos 连接失败 | 先确认 `docker compose ps` 中 nacos 已 Up，`docker compose logs nacos` 正常；等 30~60 秒后重启失败的服务：`docker compose restart user` 等 |
 | search 服务启动失败、ES 没有索引 | 先确认 product-service 已启动并能处理 `/product/list`，ES 健康；`docker compose logs search`，等 product 就绪后 `docker compose restart search`。search 启动时会重新拉全量商品建索引 |
 | 端口被占用（3306/8848/9200/15672/3000） | 停止 VM 上已有的旧 MySQL/Nacos/ES/服务，或修改 `docker-compose.yml` 的 `ports:` 左侧（宿主机端口） |
+| 8080 打不开或页面 503 | 确认 `docker compose ps` 中 `store-web`、`store-gateway` 均 Up，防火墙放行 8080；503 文案表示 Nginx 连不上网关，看 `docker compose logs --tail=100 gateway` |
 | 3000 端口打不开 | 检查 VM 防火墙/云安全组是否放行 3000；确认 `docker compose ps` 中 gateway Up；`curl http://127.0.0.1:3000/product/category/list -X POST` 在 VM 内测试 |
 | 页面/接口 403、登录后没带 token | 新版本接口要求 `Authorization: Bearer <token>`；登录返回 `data: {token, user}`；如果是旧前端需要适配（见 [安全加固说明](安全加固说明.md)） |
 | 浏览器前端跨域报错 | 前端与网关不同源时浏览器会拦截；给前端 dev server 配代理指向 `http://<VM_IP>:3000`，或在网关加 CORS 配置（当前仓库未内置 CORS） |
@@ -311,7 +321,7 @@ docker compose up -d mysql redis rabbitmq elasticsearch nacos
 - **不要**把 3306/8848/9200/15672 改成 `0.0.0.0` 暴露公网；当前 compose 只把它们绑定在 VM 的 127.0.0.1。
 - 修改 `.env` 里的所有演示密码（`MYSQL_ROOT_PASSWORD`、`MYSQL_PASSWORD`、`RABBITMQ_*`、后台 `admin123` 等）；为公网部署准备正式域名、HTTPS 反向代理及更强的口令。
 - `.env`、JWT 密钥、OSS/支付宝私钥不要提交到 Git；`.gitignore` 已忽略 `.env`。
-- 前端不在本仓库：网关 API 根地址是 `http://<VM_IP>:3000`，后台管理在 `/admin/`；前端还需要适配新的登录/鉴权/下单契约（`docs/安全加固说明.md` 第 3 节）。
+- 前端：本仓库已带消费者前端 `store-front-web/`（`http://<VM_IP>:8080/#/`，见 `docs/消费者前端说明.md`）；如自行另写前端，网关 API 根地址是 `http://<VM_IP>:3000`，后台管理在 `/admin/`，需适配新的登录/鉴权/下单契约（`docs/安全加固说明.md` 第 3 节）。
 - 如果前面把数据库创建在 Windows 本机：VM 里的 Docker 使用的是**容器内新建的 MySQL**（自动导入 `sql/init_full.sql`），不需要也不建议去连 Windows 上的 MySQL；两套数据库各自独立。
 - 本指南中的镜像 tag 是在 2026-12 时常用版本；如 Docker Hub 访问困难，可在 `/etc/docker/daemon.json` 配镜像加速，或换成你内网镜像仓库里的等价镜像。
 

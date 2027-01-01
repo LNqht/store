@@ -28,8 +28,9 @@
 | store-front-order | order-service | 3010 | 下单、支付、超时关单（需新增 `order_payment` 表） |
 | store-admin | admin-service | 3011 | 后台管理（`/admin`，session 登录） |
 | store-common-feign | - | - | 共享实体/参数/Feign 客户端、安全组件、缓存与 MQ 配置 |
+| store-front-web | web (Nginx) | 8080(容器80) | 消费者前端（原生 JS 单页应用，无构建；Nginx 同源反代到网关 3000） |
 
-> 消费者前端代码不在本仓库中，需另外适配；本次改造修改了登录、下单等接口契约，详见 [docs/安全加固说明.md](docs/安全加固说明.md) 第 3 节。
+> 消费者前端已补齐：`store-front-web/`（原生 HTML/CSS/JS + Nginx，随 Compose 以 `web` 服务启动，入口 `http://<VM_IP>:8080/#/`），说明见 [docs/消费者前端说明.md](docs/消费者前端说明.md)；登录/下单等接口契约变化见 [docs/安全加固说明.md](docs/安全加固说明.md) 第 3 节。
 
 ## 快速开始
 
@@ -93,7 +94,7 @@ cp .env.example .env                 # 填 MYSQL_ROOT_PASSWORD、JWT_SECRET、IN
 bash scripts/vm-start.sh              # 分阶段启动并等待中间件就绪
 ```
 
-访问入口：`http://<VM_IP>:3000`（网关），后台 `http://<VM_IP>:3000/admin/`。只有网关端口对外暴露，MySQL/Nacos/ES/RabbitMQ 管理台仅绑定 VM 的 `127.0.0.1`。详细步骤、SSH 隧道、重置方式和排错见 **[docs/Docker部署指南.md](docs/Docker部署指南.md)**。
+访问入口：消费者前端 `http://<VM_IP>:8080/#/`，网关 `http://<VM_IP>:3000`，后台 `http://<VM_IP>:3000/admin/`。对外只暴露 8080 与 3000（`web` 与 `gateway` 两个容器），MySQL/Nacos/ES/RabbitMQ 管理台仅绑定 VM 的 `127.0.0.1`。详细步骤、SSH 隧道、重置方式和排错见 **[docs/Docker部署指南.md](docs/Docker部署指南.md)**。
 
 ## 本次安全加固要点
 
@@ -112,7 +113,10 @@ docs/
   凭据泄露补救指南.md       OSS/邮箱/支付宝/中间件凭据轮换 + Git 历史清理步骤
   数据库重建说明.md         8 个库完整表结构、演示数据、导入步骤、账号与排错
   Docker部署指南.md         Linux VM + Docker Compose 从零部署整套系统
-docker-compose.yml          一键编排：5 个中间件 + 11 个微服务 + 网关
+  从零上线TODO清单.md       阶段 0–8 逐项操作/解释/完成标志（含消费者前端与 AI 阶段）
+  消费者前端说明.md         消费者端页面/路由、接口契约适配、Nginx 代理与验收清单
+docker-compose.yml          一键编排：5 个中间件 + 11 个微服务 + 网关 + 消费者前端(web)
+store-front-web/            消费者前端（index.html / assets/app.js / assets/app.css / nginx.conf）
 deploy/es/Dockerfile        Elasticsearch 7.12.1 + IK 分词插件镜像
 sql/
   hardening.sql            order_payment 建表、密码列扩宽、建议索引
@@ -132,6 +136,7 @@ scripts/
 - 2026-12-30：`mvn -o -B test` 全模块构建成功；common 模块 16 个测试全部通过（JWT、鉴权拦截器、Feign 凭据透传、BCrypt/历史 MD5 兼容，以及 1 个启动真实 Spring Boot 上下文+HTTP 请求的冒烟测试）；
 - 2026-12-31：在本机 MySQL 8.0.41 上实际导入 `sql/init_full.sql` 成功——8 个库、11 张表全部建立，`verify_seed.sql` 的 11 项行数全部符合预期；`store_app` 账号连接与查询验证通过；
 - 2026-12-31：`mvn -o -B -DskipTests package` 成功生成 11 个可执行 Spring Boot jar（均已 `repackage`）；Docker Compose 部署文件已提供（未在本机 Docker 运行验证，本机未安装 Docker；请按 Docker 部署指南在 Linux VM 上执行）；
+- 2027-01-01：新增消费者前端 `store-front-web/` 与 Compose `web` 服务（8080）；`node --check store-front-web/assets/app.js` 语法检查通过；接口字段逐一对照后端控制器实现；Nginx 托管与反代未在本机实际运行（无 Docker），待 VM 上验收；
 - 端到端运行尚未在真实中间件/支付宝沙箱环境中验证，请按文档完成冒烟测试。
 
 ## 说明

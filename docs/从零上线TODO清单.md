@@ -336,32 +336,29 @@
 
 ## 阶段 6：消费者前端 + 支付/可选服务
 
-### [ ] 6.1 决定前端来源
+### [x] 6.1 决定前端来源
 
-- **做什么**：
-  - 如果还有旧前端代码：找出并复用它；
-  - 否则用 Vue/React（或最小 HTML 页面）做一个消费者端，至少页面：首页/分类、商品列表与详情、搜索、登录/注册、购物车、收藏、订单确认、我的订单、地址。
+- **已完成**：没有使用旧前端，直接新增原生 JS 消费者端 `store-front-web/`（无构建步骤，Nginx 托管），随 Compose 以 `web` 服务启动，入口 `http://<VM_IP>:8080/#/`。页面覆盖：首页（轮播/分类/热门/分类热销）、全部商品与分类分页、搜索、商品详情（多图/加购/立即购买/收藏）、登录、注册、购物车、收藏、确认订单（地址选择/新增 + 提交）、我的订单、收货地址。
 - **为什么**：**仓库里没有消费者前端代码**，只有 REST API + 后台 Thymeleaf；没有前端，演示只能靠 Postman/curl/后台，不算完整电商。
-- **完成标志**：确定方案；最好让我直接帮你写一个最小前端。
+- **详见**：[消费者前端说明](消费者前端说明.md)。
+- **完成标志**：`docker compose ps` 中 `store-web` Up；浏览器打开 `http://<VM_IP>:8080/#/` 可完成 登录→浏览→加购→下单。
 
-### [ ] 6.2 适配接口契约
+### [x] 6.2 适配接口契约
 
-- **做什么**：前端按新契约调用：
-  - 登录响应 `data = {token, user}`，后续请求带 `Authorization: Bearer <token>`；
-  - cart/collect/order/address 不要依赖前端传 `user_id`；
-  - `/order/save` 必须传 `request_id`（UUID），响应 `data = {order_id,total_amount,pay_status,pay_form}`；
-  - 地址列表不需要请求体；
-  - `/order/list` 返回项包含 `pay_status/total_amount`。
+- **已完成**：`store-front-web/assets/app.js` 已按新契约实现：
+  - 登录响应 `data = {token, user}`，token 存 localStorage，后续请求带 `Authorization: Bearer <token>`，401 自动清会话并跳登录页；
+  - cart/collect/order/address 均不传 `user_id`（由后端从 JWT 取）；
+  - `/order/save` 自动生成并持久化 `request_id`（UUID，同一结算会话内重试复用，防止重复下单），响应 `data = {order_id,total_amount,pay_status,pay_form}`，`pay_form` 通过新标签页提交到支付宝；
+  - 地址 `list` 是 `POST /user/address/list` 空 body；新增 `POST /user/address/save {add:{linkman,phone,address}}`；删除 `{id}`；
+  - `/order/list` 按订单分组渲染，展示 `pay_status`（PENDING/PAID/CANCELLED）与 `total_amount`。
 - **为什么**：加固版的鉴权和下单流程改变了接口契约，旧前端直接接会失败（详见 [安全加固说明](安全加固说明.md) 第 3 节）。
-- **完成标志**：前端能完成登录→浏览→加购→下单流程。
+- **完成标志**：前端能完成登录→浏览→加购→下单流程（需在 VM 上实测确认）。
 
-### [ ] 6.3 接口地址/跨域/代理
+### [x] 6.3 接口地址/跨域/代理
 
-- **做什么**：前端 API base URL 指向 `http://<VM_IP>:3000`；若前端在不同端口/域名：
-  - 开发环境用 Vite/webpack proxy 把 `/user`、`/product`、`/cart`、`/collect`、`/order` 代理到网关；
-  - 生产环境用 Nginx 同源反向代理，或在网关配置 CORS（当前代码没有 CORS 配置）。
+- **已完成**：前端所有请求使用同源相对路径，由 `store-front-web/nginx.conf` 反向代理 `/user /product /cart /collect /order /carousel /category /search /public` 到 `gateway:3000`，浏览器不再跨域，网关也无需改 CORS。
 - **为什么**：浏览器同源策略会拦截跨域 AJAX；当前网关未加 CORS。
-- **完成标志**：浏览器中无 CORS 报错，token 请求正常。
+- **完成标志**：浏览器无 CORS 报错；若前端要单独部署到别的域名/端口，改 Nginx 反代或给网关加 CORS 即可。
 
 ### [ ] 6.4 支付返回地址与回调
 

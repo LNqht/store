@@ -93,21 +93,25 @@ echo "[3/4] 启动 search 服务（会连接 ES 并从 product-service 拉取商
 docker compose up -d search
 sleep 15
 
-echo "[4/4] 启动 admin 与 gateway"
+echo "[4/4] 启动 admin / gateway 与消费者前端 web"
 docker compose up -d admin gateway
 sleep 5
+docker compose up -d web
+sleep 2
 
 echo ""
 echo "==================== 启动结束 ===================="
 docker compose ps
 echo ""
+echo "消费者前端：http://<虚拟机IP>:8080/#/"
 echo "网关地址：http://<虚拟机IP>:3000"
 echo "后台入口：http://<虚拟机IP>:3000/admin/"
 VM_IP="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
 if [ -n "${VM_IP:-}" ]; then
     echo "本机检测到的 IP：$VM_IP"
-    echo "  http://$VM_IP:3000"
-    echo "  http://$VM_IP:3000/admin/"
+    echo "  消费者前端 http://$VM_IP:8080/#/"
+    echo "  网关       http://$VM_IP:3000"
+    echo "  管理后台   http://$VM_IP:3000/admin/"
 fi
 echo "查看日志：docker compose logs -f --tail=100 <服务名>"
 echo "注意：如果某个服务反复重启，看日志定位；常见原因是 .env 未填好（JWT_SECRET/INTERNAL_API_TOKEN/ALIPAY_*）或内存不足。"

@@ -112,7 +112,8 @@
       cols: [[
         {field: 'carousel_id', width: 80, title: 'ID', sort: true},
         {field: 'imgPath', width: 100, height:100, title: '图片地址', templet: function (d) {
-          return d.imgPath.indexOf("http:")!= -1 ? "<img src=" + d.imgPath + ">" : "<img src=http://localhost:3000/" + d.imgPath + ">";
+          var p = d.imgPath || ''; var u = p.indexOf('http') === 0 ? p : (p.charAt(0) === '/' ? p : '/' + p);
+            return '<img src="' + u + '" style="height:50px;max-width:120px" onerror="this.style.display=\'none\'">';
           }},
         {field: 'describes', width: 80, title: '描述'},
         {field: 'product_id', width: 110, title: '产品ID'},

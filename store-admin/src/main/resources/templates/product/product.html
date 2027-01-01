@@ -139,7 +139,8 @@
         {field: 'category_id', width: 80, title: '类别ID'},
         {field: 'product_title', width: 110, title: '标题'},
         {field: 'product_picture', title: '图片地址', width:100, templet: function (d) {
-            return d.product_picture.indexOf("http:")!= -1 ? "<img src=" + d.product_picture + ">" : "<img src=http://localhost:3000/" + d.product_picture + ">";
+            var p = d.product_picture || ''; var u = p.indexOf('http') === 0 ? p : (p.charAt(0) === '/' ? p : '/' + p);
+            return '<img src="' + u + '" style="height:50px;max-width:120px" onerror="this.style.display=\'none\'">';
         }
         },
         {field: 'product_price', title: '商品价格', width:100},

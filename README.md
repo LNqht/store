@@ -122,6 +122,7 @@ docs/
   可观测性说明.md           Actuator /actuator/health + 网关到微服务全链路 X-Request-Id traceId 日志
   压测报告.md               读接口 50 并发 / 搜索 30 并发 / 60 并发抢 20 件库存防超卖实测数据
   售后与评价说明.md         商品评价（购买资格校验）、售后/退款申请与后台审核、订单详情页
+  面试项目讲解与高频20问.md  项目介绍话术、功能/组件清单、20 道面试题参考答案、简历写法与答辩自检
 docker-compose.yml          一键编排：5 个中间件 + 11 个微服务 + 网关 + 消费者前端(web) + AI 服务(ai)
 store-front-web/            消费者前端（index.html / assets/app.js / assets/app.css / nginx.conf）
 store-ai-service/           AI 导购/客服助手（app.py / knowledge / eval）

@@ -93,10 +93,11 @@ echo "[3/4] 启动 search 服务（会连接 ES 并从 product-service 拉取商
 docker compose up -d search
 sleep 15
 
-echo "[4/4] 启动 admin / gateway 与消费者前端 web"
+echo "[4/4] 启动 admin / gateway、消费者前端 web 与 AI 导购服务 ai"
 docker compose up -d admin gateway
 sleep 5
 docker compose up -d web
+docker compose up -d ai
 sleep 2
 
 echo ""

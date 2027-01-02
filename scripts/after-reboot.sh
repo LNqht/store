@@ -24,12 +24,15 @@ echo "[2/3] 分阶段启动全套服务（约 3~8 分钟）..."
 bash scripts/vm-start.sh
 
 echo "[3/3] 验证..."
-echo "--- 容器数（期望 17 个 Up/healthy）---"
+echo "--- 容器数（期望 18 个 Up/healthy）---"
 docker compose ps --format 'table {{.Name}}\t{{.Status}}' | tail -n +2 | wc -l
 echo "--- 网关分类接口 ---"
 curl -s -m 8 -X POST http://127.0.0.1:3000/product/category/list | head -c 160 || true
 echo
-echo "--- Nacos 已注册服务数（期望 10）---"
+echo "--- AI 助手健康检查（期望 llm_configured:true）---"
+curl -s -m 8 http://127.0.0.1:3000/ai/health || true
+echo
+echo "--- Nacos 已注册服务数（期望 11）---"
 curl -s -m 5 'http://127.0.0.1:8848/nacos/v1/ns/service/list?pageNo=1&pageSize=50' | grep -o '"count":[0-9]*' || true
 echo "--- ES 商品索引数（期望 15；刚重启时若为 0 等 search 同步 30~60 秒）---"
 curl -s -m 5 http://127.0.0.1:9200/product/_count || true
